@@ -1,0 +1,123 @@
+// node test/sound.test.js [numer części]; bez numeru wszystkie części równolegle
+const part = process.argv[2];
+if (!part) {
+  const { spawn } = require('child_process');
+  let code = 0;
+  for (const p of ['1', '2', '3gitara', '3ukulele', '3pianino', '4', '5', '6'])
+    spawn(process.execPath, [__filename, p], { stdio: 'inherit' }).on('exit', c => { if (c) process.exitCode = code = 1; });
+  return;
+}
+require('../js/sound.js'); require('../js/data.js');
+const S = globalThis.Sound, D = globalThis.Data, sr = 48000, N = 16384;
+let fails = 0, seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const check = (ok, msg) => { if (!ok) { fails++; console.log('BŁĄD', msg); } };
+// notes: [midi, start s, głośność]
+function mix(inst, notes, { noise = 0.002, thin = false, detune = 0 } = {}) {
+  const out = new Float32Array(sr * 1.1);
+  for (const [m, t, g] of notes) {
+    const tone = S.renderTone(inst, S.midiToFreq(m + (rnd() - 0.5) * 2 * detune), sr, 1.1 - t), o = Math.floor(t * sr);
+    for (let i = 0; i < tone.length && i + o < out.length; i++) out[i + o] += g * tone[i];
+  }
+  if (thin) for (let k = 0; k < 2; k++) { // mikrofon laptopa: filtr górnoprzepustowy ok. 200 Hz
+    const a = 1 / (1 + 2 * Math.PI * 200 / sr); let px = 0, py = 0;
+    for (let i = 0; i < out.length; i++) { const x = out[i]; py = a * (py + x - px); px = x; out[i] = py; }
+  }
+  for (let i = 0; i < out.length; i++) out[i] += (rnd() - 0.5) * 2 * noise;
+  return out;
+}
+const at = (b, t) => b.subarray(Math.floor(t * sr) - N, Math.floor(t * sr));
+
+// pojedyncze dźwięki, także na słabym mikrofonie i w ciszy
+if (part.startsWith('1')) {
+let worst = 0;
+for (const [inst, lo, hi] of [['gitara', 38, 76], ['ukulele', 50, 81], ['pianino', 48, 84]])
+  for (const thin of [false, true]) for (let m = lo; m <= hi; m++) {
+    const r = S.detectPitch(at(mix(inst, [[m, 0, 0.3]], { thin }), 0.6), sr, S.RANGES[inst]);
+    const c = r ? (S.freqToMidi(r.freq) - m) * 100 : NaN;
+    if (Math.abs(c) < 50) worst = Math.max(worst, Math.abs(c));
+    check(Math.abs(c) < (inst === 'pianino' ? 12 : 6), `${inst} midi ${m} thin=${thin}: ${c.toFixed(1)} centów`);
+  }
+console.log('największy błąd wysokości (centy):', worst.toFixed(2));
+check(!S.detectPitch(at(mix('gitara', [], { noise: 0.1 }), 1), sr, S.RANGES.gitara), 'szum uznany za dźwięk');
+}
+
+// 2. nazwy akordów zgadzają się z palcowaniem
+if (part.startsWith('2')) {
+const R = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+for (const inst in D.CHORDS) for (const name in D.CHORDS[inst]) {
+  const want = [0, name.includes('m') ? 3 : 4, 7, ...(name.includes('7') ? [10] : [])].map(x => (x + R[name[0]]) % 12).sort().join();
+  const pcs = [...new Set(D.chordMidis(inst, name).map(m => m % 12))].sort().join();
+  // w akordach septymowych kwintę wolno pominąć (gitarowe C7)
+  const no5 = want.split(',').filter(x => +x !== (R[name[0]] + 7) % 12).join();
+  check(pcs === want || (name.includes('7') && pcs === no5), `${inst} ${name}: ${pcs} zamiast ${want}`);
+}
+}
+
+// 3. dobry akord zaliczony, każdy inny odrzucony
+if (part.startsWith('3')) {
+let good = 0, goodN = 0, bad = 0, badN = 0;
+for (const inst of [part.slice(1)]) {
+  const names = Object.keys(D.CHORDS[inst]);
+  for (const played of names) for (const thin of [false, true]) for (let k = 0; k < 3; k++) {
+    const b = mix(inst, D.chordMidis(inst, played).map((m, i) => [m, i * 0.012, 0.1 + 0.12 * rnd()]), { thin, detune: 0.1 });
+    const pk = S.findPeaks(S.spectrum(at(b, 0.6)), sr);
+    for (const asked of names) {
+      const r = S.checkChord(pk, D.chordMidis(inst, asked));
+      if (asked === played) { goodN++; if (r.ok) good++; else console.log('  niezaliczony', inst, played, 'thin', thin, r); }
+      else { badN++; if (r.ok) { bad++; console.log('  pomylony', inst, 'grane', played, 'pytane', asked, 'thin', thin, r.foreign.toFixed(2)); } }
+    }
+  }
+  for (const asked of names) { const m = D.chordMidis(inst, asked); for (const one of m) // jedna struna to nie akord
+    check(!S.checkChord(S.findPeaks(S.spectrum(at(mix(inst, [[one, 0, .3]]), .6)), sr), m).ok, `${inst} ${asked}: zaliczona jedna struna ${one}`); }
+}
+console.log(`akordy: dobre ${good}/${goodN}, fałszywe ${bad}/${badN}`);
+check(good / goodN > 0.97, 'za mało zaliczonych'); check(bad / badN < 0.01, 'za dużo pomyłek');
+}
+
+// 4. nowy dźwięk, gdy poprzednia struna jeszcze brzmi
+if (part.startsWith('4')) {
+for (const [inst, notes] of [['ukulele', [60, 64, 69, 67, 60]], ['gitara', [48, 50, 52, 55, 59, 60]], ['pianino', [60, 64, 67, 65]]])
+  for (let i = 1; i < notes.length; i++) {
+    const pk = S.findPeaks(S.spectrum(at(mix(inst, [[notes[i - 1], 0, .25], [notes[i], .6, .25]]), 1)), sr);
+    check(S.noteStrength(pk, notes[i]) > 0, `${inst}: ${notes[i]} po ${notes[i - 1]} niesłyszany`);
+  }
+for (const [p, a] of [[52, 64], [40, 59], [40, 64], [45, 64], [57, 55]])
+  check(!S.noteStrength(S.findPeaks(S.spectrum(at(mix('gitara', [[p, 0, .3]]), .6)), sr), a), `gitara: ${p} uznane za ${a}`);
+}
+
+// 5. treść: wszystko da się zagrać, sylaby pasują do nut
+if (part.startsWith('5')) {
+for (const inst in D.INSTRUMENTS) {
+  const all = [...D.LESSONS[inst], ...D.SONGS.map(s => ({ id: s.id, steps: D.songSteps(s, inst) }))];
+  for (const l of all) for (const st of l.steps) {
+    if (st.c) { check(D.CHORDS[inst][st.c], `${l.id}: brak ${st.c}`); continue; }
+    const f = S.midiToFreq(st.n); check(f > S.RANGES[inst].min && f < S.RANGES[inst].max, `${l.id}: ${st.n} poza zakresem`);
+    if (inst === 'pianino') check(st.n >= 48 && st.n <= 84, `${l.id}: klawisz ${st.n}`);
+    else { const p = D.position(inst, st.n, st.s); check(p && p.f >= 0 && p.f <= 8, `${inst} ${l.id}: ${st.n} pozycja ${JSON.stringify(p)}`); }
+  }
+}
+for (const s of D.SONGS) { const w = s.words; check(!w || w === s.notes.length, `${s.id}: ${w} sylab, ${s.notes.length} nut`); }
+}
+
+// 6. każde uderzenie wykryte raz, także powtórzone na brzmiącej strunie
+if (part.startsWith('6')) {
+  let miss = 0, extra = 0, all = 0;
+  const songs = { gitara: [[40], [40], [52], [52], [64], [64], [48, 52, 55, 60, 64], [48, 52, 55, 60, 64]], ukulele: [[60], [60], [69], [67, 60, 64, 72], [67, 60, 64, 72]], pianino: [[48], [48], [60], [60], [72], [60, 64, 67], [60, 64, 67]] };
+  for (const inst in songs) for (const gap of [0.4, 0.7, 1.1]) for (const damp of [false, true]) {
+    const seq = songs[inst], out = new Float32Array(Math.ceil(sr * (seq.length * gap + 1.2)));
+    seq.forEach((ms, k) => ms.forEach((m, j) => {
+      const t = S.renderTone(inst, S.midiToFreq(m), sr, 2), o = Math.floor(sr * (0.5 + k * gap + j * 0.012));
+      const g = (0.2 + 0.08 * rnd()) / Math.sqrt(ms.length), end = damp ? gap * sr : t.length;
+      for (let i = 0; i < t.length && o + i < out.length; i++) out[o + i] += g * t[i] * (i < end ? 1 : Math.exp((end - i) / (0.015 * sr)));
+    }));
+    for (let i = 0; i < out.length; i++) out[i] += (rnd() - 0.5) * 0.004;
+    const step = S.onsetDetector(), hits = [];
+    for (let i = N; i < out.length; i += Math.floor(sr / 30)) if (step(out.subarray(i - N, i), i / sr * 1000, 0.006).onset) hits.push(i / sr);
+    seq.forEach((_, k) => { all++; const t = 0.5 + k * gap, h = hits.filter(x => x > t && x < t + gap); if (!h.length) { miss++; console.log('  przegapione', inst, 'nr', k, gap, damp); } extra += Math.max(0, h.length - 1); });
+  }
+  console.log(`uderzenia: ${all}, przegapione ${miss}, podwójne ${extra}`);
+  check(miss <= all * 0.03 && extra <= all * 0.03, 'słabe wykrywanie uderzeń');
+}
+
+console.log(`część ${part}:`, fails ? `${fails} błędów` : 'wszystko OK'); process.exit(fails ? 1 : 0);
