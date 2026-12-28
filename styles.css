@@ -117,7 +117,7 @@ summary { cursor: pointer; font-weight: 600; padding: 10px 0; width: max-content
 .settings { display: flex; flex-wrap: wrap; gap: 16px 32px; padding: 8px 0 18px; } .settings label { display: grid; gap: 4px; font-weight: 600; }
 input[type="range"] { accent-color: var(--ink); min-height: 44px; width: 200px; }
 
-@media (max-width: 900px) {
+@media (max-width: 980px) {
   body > header { flex-wrap: wrap; gap: 0 12px; padding: 0 12px; justify-content: space-between; }
   .brand, #mic { margin: 10px 0; }
   #tabs { order: 3; width: 100%; margin: 0; padding: 0; }
@@ -265,5 +265,5 @@ textarea { font: 15px/1.35 ui-monospace, Consolas, monospace; margin: 10px 0; wh
   .ear { width: 60px; height: 60px; } .ear .lvl, .ear .wave { inset: 8px; } .ear b { font-size: 18px; } .ear small { display: none; }
   .flow { margin: -10px -16px 4px; } .flow svg { max-height: 46vh; } .fly { min-height: 62px; } .fly .big { font-size: 34px; } .pad { min-height: 64px; } .bar { height: 84px; } .rhy { margin: 6px 0 10px; } .lens { display: none; }
 }
-@media (max-width: 900px) { #user span { display: none; } #user { padding: 0 11px; margin-left: auto; } }
+@media (max-width: 1120px) { #user span { display: none; } #user { padding: 0 11px; margin-left: auto; } }
 @media (max-width: 400px) { .who, .verb { display: none; } #mic > span { text-transform: capitalize; } .lenseg button { padding: 4px 2px; } }

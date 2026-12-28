@@ -162,11 +162,21 @@
     flush();
     if (!groups.length) return { error: 'Nie widzę tu tabulatury. Potrzebne są linijki z kreskami i cyframi' };
     if (groups.some(g => g.length % N)) return { error: `Każdy fragment musi mieć ${N} linijek, po jednej na strunę` };
-    const ev = new Map();
-    let base = 0;
+    const ev = new Map(), bars = [];
+    let base = 0, skipped = 0;
     for (const g of groups) for (let q = 0; q < g.length; q += N) {
-      const rows = g.slice(q, q + N), width = Math.max(...rows.map(r => r.length)), shift = [];
-      for (let c = 0, bars = 0; c <= width; c++) { shift[c] = c - bars; if (rows.every(r => r[c] === '|')) bars++; }
+      // Podciągnięcie (b, r) to ta sama nuta, a nie nowa.
+      const rows = g.slice(q, q + N).map(r => r.replace(/[br]\d+/g, x => '-'.repeat(x.length)));
+      // Fragmentów powyżej 12. progu strona nie pokaże na gryfie, więc je omijamy.
+      if (rows.some(r => (r.match(/\d+/g) || []).some(x => +x > 12 && +x <= 24))) { skipped++; continue; }
+      const width = Math.max(...rows.map(r => r.length)), shift = [];
+      let from = 0;
+      for (let c = 0, n = 0; c <= width; c++) {
+        shift[c] = c - n;
+        const line = c < width && rows.every(r => r[c] === '|');
+        if ((line || c === width) && c - n > from) { bars.push({ from: base + from, w: c - n - from }); from = c - n; }
+        if (line) n++;
+      }
       rows.forEach((r, i) => {
         for (const m of r.matchAll(/\d+/g)) {
           const parts = +m[0] > 24 ? [...m[0]] : [m[0]];
@@ -179,14 +189,32 @@
       base += shift[width];
     }
     const list = [...ev.entries()].sort((a, b) => a[0] - b[0]);
+    if (!list.length && skipped) return { error: 'Strona rozumie progi od 0 do 12, a tu są wyższe' };
     if (!list.length) return { error: 'W tej tabulaturze nie ma żadnych cyfr' };
-    if (list.some(([, e]) => e.f > 12)) return { error: 'Strona rozumie progi od 0 do 12, a tu są wyższe' };
     // Najczęstszy odstęp uznajemy za ósemkę.
-    const gaps = list.slice(1).map((x, i) => x[0] - list[i][0]), count = {};
-    gaps.forEach(g => { count[g] = (count[g] || 0) + 1; });
-    const unit = +Object.keys(count).sort((a, b) => count[b] - count[a] || a - b)[0] || 1;
+    const common = v => { const c = {}; v.forEach(g => { c[g] = (c[g] || 0) + 1; }); return Object.entries(c).sort((x, y) => y[1] - x[1] || x[0] - y[0])[0] || [1, 0]; };
+    const diffs = v => v.slice(1).map((x, i) => x - v[i]);
+    let pos = list.map(x => x[0]);
+    const unit = +common(diffs(pos))[0];
+    pos = pos.map(x => x / unit * 0.5);
+    // Takty bywają zapisane raz gęściej, raz rzadziej, a trwają tyle samo. Gdy to widać, liczymy długości w taktach.
+    bars.forEach(b => { b.at = list.map(x => x[0]).filter(x => x >= b.from && x < b.from + b.w); });
+    const sizes = bars.filter(b => b.at.length > 2).map(b => Math.round((b.w - 1) / +common(diffs(b.at))[0]));
+    const [size, votes] = common(sizes);
+    if (sizes.length >= 4 && +size >= 2 && +size <= 16 && votes >= sizes.length * 0.4) {
+      pos = [];
+      // Bardzo szeroki takt to zwykle kilka taktów zapisanych razem.
+      const usual = bars.map(b => b.w).sort((x, y) => x - y)[bars.length >> 1];
+      let start = 0;
+      bars.forEach(b => {
+        const span = Math.max(1, Math.round(b.w / usual));
+        b.at.forEach(x => pos.push((start + Math.max(0, x - b.from - 1) / Math.max(1, b.w - 1) * span) * size / 2));
+        start += span;
+      });
+    }
+    const gaps = diffs(pos);
     const near = v => DUR.reduce((b, d) => (Math.abs(Math.log(d / v)) < Math.abs(Math.log(b / v)) ? d : b));
-    return { notes: list.map(([, e], i) => [e.n, i < gaps.length ? near(gaps[i] / unit * 0.5) : 1, e.s]) };
+    return { notes: list.map(([, e], i) => [e.n, i < gaps.length ? near(gaps[i]) : 1, e.s]), skipped };
   }
 
   // Krótkie fragmenty do ćwiczenia rytmu: [od, do). Każdy układ długości tylko raz.

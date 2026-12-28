@@ -150,6 +150,8 @@
     const at = [];
     steps.reduce((t, s) => { at.push(t); return t + s.d; }, 0);
     const E4 = 7 * 5 + 2, SP = 20, PPB = 112, LINE = 128, BASE = 150;
+    // Miejsce na bardzo wysokie nuty nad pięciolinią.
+    const UP = Math.max(0, 24 - (BASE - (Math.max(...steps.map(x => dia(x.n))) - E4) * SP / 2));
     const LOW = BASE + Math.max(0, (E4 - Math.min(...steps.map(x => dia(x.n)))) * SP / 2 - 30);
     const MODES = { wait: ['Czeka na mnie', 0.8], slow: ['Wolno', 0.6], full: ['Normalnie', 1] };
     const judge = ui.judge(inst);
@@ -181,11 +183,11 @@
           <g transform="translate(0 ${y})">${sp[1] ? `<text class="acc" x="-27" y="8">${sp[1]}</text>` : ''}<g class="head">${glyph(s.d, c, d > E4 + 4)}</g></g>
           <text class="fl" y="${LOW + 72}">${ui.name(s.n)}</text>${s.w ? `<text class="fw" y="${LOW + 92}">${s.w}</text>` : ''}</g>`;
       });
-      o += `</g><rect x="0" y="0" width="78" height="${LOW + 100}" class="cover"/>`;
+      o += `</g><rect x="0" y="${-UP}" width="78" height="${LOW + UP + 100}" class="cover"/>`;
       for (let k = 0; k < 5; k++) o += `<path class="sline" d="M0 ${BASE - k * SP}H78"/>`;
       o += `<path class="clef" transform="translate(38 ${BASE - SP}) scale(1.05)" d="${CLEF}"/><path id="gate" class="gate" d="M${LINE} ${top - 40}V${LOW + 48}"/><circle id="ring" class="ring" cx="${LINE}" r="16"/>`;
       const svg = $('#staff');
-      svg.setAttribute('viewBox', `0 0 ${W} ${LOW + 100}`);
+      svg.setAttribute('viewBox', `0 ${-UP} ${W} ${LOW + UP + 100}`);
       svg.innerHTML = o;
       steps.forEach((_, k) => { if (k < i) el(k).classList.add('hit'); });
       place();

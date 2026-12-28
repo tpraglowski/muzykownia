@@ -144,6 +144,10 @@ if (part.startsWith('5')) {
   const g = D.INSTRUMENTS.gitara.strings, tab = 'Zwrotka:\ne|-----0---|---3-----| x2\nB|---1---1-|---------|\nG|-0-------|-2-------|\nD|---------|---------|\nA|---------|-------10|\nE|---------|---------|\n\ne|---------|\nB|---------|\nG|---------|\nD|---------|\nA|---------|\nE|-3-----0-|';
   const r = D.parseTab(tab, g);
   check(JSON.stringify(r.notes) === JSON.stringify([[55, .5, 3], [60, .5, 4], [64, .5, 5], [60, .75, 4], [57, .5, 3], [67, 1, 5], [55, .75, 1], [43, 1.5, 0], [40, 1, 0]]), 'tabulatura: ' + JSON.stringify(r));
+  // ten sam takt zapisany gęsto i rzadko, słowa między liniami, wysokie progi do pominięcia
+  const sys = (hi, w) => ['e', 'B', 'G', 'D', 'A', 'E'].map((n, i) => `${n}|${i === 0 ? hi : '-'.repeat(w)}|${i === 0 ? hi : '-'.repeat(w)}|`).join('\n');
+  const mix = D.parseTab(`[Zwrotka]\n${sys('-0--1--3--1--0--1--', 19)}\n   la la la\n \n${sys('-0---1---3---1---0---1---', 25)}\n\n${sys('-15b17-14--', 11)}`, g);
+  check(mix.notes.length === 24 && mix.notes.slice(0, -1).every(x => x[1] === 0.5) && mix.skipped === 1, 'długa tabulatura: ' + JSON.stringify(mix));
   const bal = D.findSong('ballada', 'gitara'); let sum = 0;
   bal.notes.forEach(x => { sum += x.d; });
   check(sum === 19 * 3 + 1.5 && !D.findSong('ballada', 'ukulele'), 'ballada: długość ' + sum);
