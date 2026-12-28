@@ -96,10 +96,10 @@
   // Melodie: "dźwięk[:długość]" i osobno sylaby. Wszystkie w domenie publicznej.
   const P = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   function parse(src) {
-    return src.split(/[\s|]+/).filter(Boolean).map(t => {
+    return src.split('|').flatMap((bar, b) => bar.split(/\s+/).filter(Boolean).map(t => {
       const [, l, acc, o, d] = t.match(/^([A-G])(b|#)?(\d)(?::([\d.]+))?$/);
-      return { n: 12 * (+o + 1) + P[l] + (acc === 'b' ? -1 : acc === '#' ? 1 : 0), d: +(d || 1) };
-    });
+      return { n: 12 * (+o + 1) + P[l] + (acc === 'b' ? -1 : acc === '#' ? 1 : 0), d: +(d || 1), b };
+    }));
   }
   const song = (id, title, level, bpm, src, words, shift) => {
     const w = words ? words.split(/[\s|]+/) : [];
@@ -126,6 +126,19 @@
     return s.notes.map(x => ({ n: x.n + t, d: x.d, w: x.w }));
   }
 
+  // Krótkie fragmenty do ćwiczenia rytmu: [od, do). Każdy układ długości tylko raz.
+  function phrases(s) {
+    const out = [];
+    let from = 0;
+    s.notes.forEach((x, i) => {
+      const last = i === s.notes.length - 1;
+      if ((last || s.notes[i + 1].b !== x.b) && (last || i + 1 - from >= 5)) { out.push([from, i + 1]); from = i + 1; }
+    });
+    if (out.length > 1 && out[out.length - 1][1] - out[out.length - 1][0] < 4) { const l = out.pop(); out[out.length - 1][1] = l[1]; }
+    const seen = new Set();
+    return out.filter(([a, b]) => { const k = s.notes.slice(a, b).map(x => x.d).join(); return !seen.has(k) && seen.add(k); });
+  }
+
   // Gdzie zagrać dźwięk: { s: struna, f: próg }. Na ukulele melodii nie gramy na strunie G.
   function position(inst, midi, s) {
     const st = INSTRUMENTS[inst].strings;
@@ -139,5 +152,5 @@
     return best;
   }
 
-  root.Data = { INSTRUMENTS, TUNINGS, CHORDS, chordMidis, LESSONS, SONGS, songSteps, position };
+  root.Data = { INSTRUMENTS, TUNINGS, CHORDS, chordMidis, LESSONS, SONGS, songSteps, phrases, position };
 })(typeof window !== 'undefined' ? window : globalThis);

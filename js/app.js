@@ -128,7 +128,7 @@
       for (let f = 0; f <= frets; f++)
         o += `<rect class="hit" data-m="${m + f}" data-s="${s}" x="${f ? x0 + (f - 1) * fw : x0 - 50}" y="${y(s) - gap / 2}" width="${f ? fw : 50}" height="${gap}"/>`;
     });
-    for (const d of dots) if (d.f <= frets) o += `<g class="dot ${d.cls || ''}"><circle cx="${x(d.f)}" cy="${y(d.s)}" r="16"/><text x="${x(d.f)}" y="${y(d.s) + 6}">${d.t || ''}</text></g>`;
+    for (const d of dots) if (d.f <= frets) o += `<g class="dot"><circle cx="${x(d.f)}" cy="${y(d.s)}" r="16" ${d.c ? `style="fill:${d.c}"` : ''}/><text x="${x(d.f)}" y="${y(d.s) + 6}">${d.t || ''}</text></g>`;
     return `<div class="scroll"><svg class="board" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gryf ${INSTRUMENTS[inst].of}">${o}</svg></div>`;
   }
   // on: [{ m, t, cls }]
@@ -136,7 +136,7 @@
     const black = m => [1, 3, 6, 8, 10].includes(m % 12);
     let wx = 0, w = '', b = '';
     const find = m => on.find(k => k.m === m);
-    const label = (m, cx, cy, k) => (k ? `<g class="dot ${k.cls || ''}"><circle cx="${cx}" cy="${cy}" r="16"/><text x="${cx}" y="${cy + 6}">${k.t || ''}</text></g>` : '');
+    const label = (m, cx, cy, k) => (k ? `<g class="dot"><circle cx="${cx}" cy="${cy}" r="16" ${k.c ? `style="fill:${k.c}"` : ''}/><text x="${cx}" y="${cy + 6}">${k.t || ''}</text></g>` : '');
     for (let m = from; m <= to; m++) {
       const k = find(m);
       if (black(m)) {
@@ -174,10 +174,142 @@
   main.addEventListener('pointerdown', e => { touch = e.pointerType === 'touch'; if (!touch) press(e); });
   main.addEventListener('click', e => { if (touch) press(e); });
 
+  /* ---------- "słyszę cię": kółko reagujące na każdy dźwięk ---------- */
+  const ear = () => '<div class="ear" id="ear" aria-hidden="true"><i class="lvl"></i><b></b><small></small></div>';
+  let earMidi = null, earCount = 0, earHold = 0;
+  function earSet(cls, text, label, ms) {
+    const e = $('#ear');
+    if (!e) return;
+    e.className = `ear ${cls}`;
+    if (text != null) $('b', e).textContent = text;
+    $('small', e).textContent = label;
+    earHold = performance.now() + ms;
+  }
+  function ripple(el, cls = '') {
+    if (!el) return;
+    const w = document.createElement('i');
+    w.className = `wave ${cls}`;
+    w.addEventListener('animationend', () => w.remove());
+    el.append(w);
+    setTimeout(() => w.remove(), 900);
+  }
+  function flash(cls) {
+    const st = $('.stage');
+    if (!st) return;
+    st.classList.remove('f-good', 'f-bad');
+    void st.offsetWidth;
+    st.classList.add(cls);
+  }
+  const hear = text => { ripple($('#ear')); earSet('on', text, 'słyszę', 700); };
+  const good = text => { ripple($('#ear'), 'good'); earSet('good', text, 'dobrze', 800); flash('f-good'); };
+  const bad = text => { earSet('bad', text, 'nie ten', 900); flash('f-bad'); };
+  function earFrame(f) {
+    const e = $('#ear');
+    if (f.onset) { ripple(micBtn); if (e) ripple(e); }
+    if (!e) return;
+    const v = f.muted ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(f.level + 1e-7) + 66) / 50));
+    $('.lvl', e).style.transform = `scale(${1 + v * 0.55})`;
+    if (f.muted) { if (f.now > earHold) earSet('', '', 'gra strona', 0); return; }
+    if (f.onset && f.now > earHold - 500) earSet('on', view.noName ? '' : null, 'słyszę', 600);
+    if (f.pitch && !view.noName) {
+      const m = Math.round(f.pitch.midi);
+      earCount = m === earMidi ? earCount + 1 : 1;
+      earMidi = m;
+      if (earCount >= 2 && (f.now > earHold || e.classList.contains('on'))) earSet('on', name(m), 'słyszę', 500);
+    }
+    if (f.now > earHold) earSet('', '', 'czekam', 0);
+  }
+
+  // Ocenia klatki z mikrofonu: { ok } | { wrong: midi } | { chord: wynik } | null
+  function makeJudge(inst) {
+    const piano = inst === 'pianino';
+    let onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, recent = [], prev = null;
+    const reset = () => { same = wrong = strong = 0; };
+    return {
+      reset,
+      done(v) { recent = [v, ...recent].slice(0, 3); used = judged = onset; reset(); },
+      feed(f, s) {
+        if (f.muted) { reset(); return null; }
+        if (f.onset) { onset++; onsetAt = f.now; reset(); }
+        if (s !== prev) { prev = s; reset(); }
+        if (!s) return null;
+        const fresh = onset !== used;
+        if (s.c) {
+          // Inny akord niż poprzedni nie wymaga skoku głośności: szybka zmiana go nie daje.
+          if (!f.peaks || !(fresh || s.c !== recent[0]) || f.now - onsetAt < 180) return null;
+          const midis = chordMidis(inst, s.c), r = S.checkChord(f.peaks, midis);
+          // Na pianinie ten sam akord oktawę niżej lub wyżej też jest dobry.
+          const ok = r.ok || (piano && [-12, 12].some(o => S.checkChord(f.peaks, midis.map(m => m + o)).ok));
+          strong = ok ? strong + 1 : 0;
+          if (strong >= 2) return { ok: true };
+          if (fresh && f.now - onsetAt > 900 && judged !== onset && !strong) { judged = onset; return { chord: r }; }
+          return null;
+        }
+        if (f.peaks && fresh && f.now - onsetAt > 120) {
+          strong = S.noteStrength(f.peaks, s.n) > 0 ? strong + 1 : 0;
+          // Druga metoda: poprzednia struna jeszcze brzmi i zagłusza pomiar wysokości.
+          if (strong >= 3) return { ok: true };
+        }
+        if (!f.pitch) return null;
+        const m = Math.round(f.pitch.midi);
+        if (Math.abs(f.pitch.midi - s.n) < 0.5) {
+          wrong = 0;
+          return (fresh || !recent.includes(s.n)) && ++same >= 3 ? { ok: true } : null;
+        }
+        same = 0;
+        if (!fresh || judged === onset || strong) return null;
+        wrong = m === wrongM ? wrong + 1 : 1;
+        wrongM = m;
+        if (wrong < 9) return null;
+        judged = onset;
+        return { wrong: m };
+      }
+    };
+  }
+  function wrongText(m, want) {
+    if ((m - want) % 12 === 0) return `${name(m)}, ale ${m < want ? 'za nisko' : 'za wysoko'}. Zagraj w miejscu z rysunku`;
+    return `Słyszę ${name(m)}. Potrzebny dźwięk jest ${m < want ? 'wyżej' : 'niżej'}`;
+  }
+
+  // Wspólne części ćwiczeń
+  const exHead = (inst, title, back) => `<div class="top ex"><a class="round" href="#/${inst}/${back}" aria-label="Wróć">${I.back}</a><h1>${title}</h1><span id="count" class="muted"></span></div>`;
+  function noteHow(inst, s) {
+    if (inst === 'pianino') return s.f ? `Palec ${s.f} (${FINGERS[s.f]})` : 'Naciśnij podświetlony klawisz';
+    const p = position(inst, s.n, s.s);
+    return `Struna ${name(INSTRUMENTS[inst].strings[p.s])}${inst === 'gitara' && p.s === 0 ? ' (najgrubsza)' : inst === 'gitara' && p.s === 5 ? ' (najcieńsza)' : ''}, ${p.f ? `${p.f}. próg` : 'bez dociskania'}`;
+  }
+  function noteBoard(inst, s, steps, c) {
+    const only = steps.filter(x => x.n != null);
+    if (inst === 'pianino') return keyboard({ on: [{ m: s.n, t: s.f || name(s.n), c }], ...keyRange(steps.flatMap(x => (x.c ? chordMidis(inst, x.c) : [x.n]))) });
+    return fretboard(inst, { dots: [{ ...position(inst, s.n, s.s), t: name(s.n), c }], frets: Math.max(5, ...only.map(x => position(inst, x.n, x.s).f)) });
+  }
+  function centerBoard() {
+    const dot = $('#board .dot'), sc = $('#board .scroll');
+    if (dot && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = dot.getBoundingClientRect().left - $('svg', sc).getBoundingClientRect().left - sc.clientWidth / 2;
+  }
+  function finishCard(inst, o) {
+    const q = o.mistakes / o.total, got = q <= 0.08 ? 3 : q <= 0.3 ? 2 : 1, k = `${inst}/${o.key}`;
+    state.stars[k] = Math.max(state.stars[k] || 0, got);
+    save();
+    $('.stage').className = 'stage';
+    $('.stage').innerHTML = `<div class="done">${stars(got)}<h2>${got === 3 ? 'Pięknie zagrane' : got === 2 ? 'Dobra robota' : 'Udało się dojść do końca'}</h2>
+      <p>${o.mistakes ? `Pomyłki i pominięcia: ${o.mistakes}.` : 'Ani jednej pomyłki.'}</p>
+      <div class="tools"><button type="button" class="btn ${o.next ? 'ghost' : ''}" data-act="restart">Jeszcze raz</button>
+      ${o.next ? `<a class="btn" href="#/${inst}/${o.next}">${o.nextLabel}</a>` : `<a class="btn ghost" href="#/${inst}/${o.back}">Wróć do listy</a>`}</div></div>`;
+    $('#count').textContent = '';
+    if (got === 3) for (let j = 0; j < 3; j++) setTimeout(() => ripple($('.done .stars'), 'good big'), j * 220);
+  }
+
   /* ---------- widoki ---------- */
   let view = { listenTo: '' };
   const SECTIONS = [['lekcje', 'Lekcje'], ['akordy', 'Akordy'], ['piosenki', 'Piosenki'], ['swobodnie', 'Gram swobodnie']];
   const starsOf = (inst, id) => state.stars[`${inst}/${id}`] || 0;
+
+  const stagesOf = s => [
+    { key: `${s.id}-rytm`, path: `rytm/${s.id}`, title: 'Rytm', text: 'Słuchasz fragmentu i powtarzasz go. Uczysz się, jak długo trzymać każdą nutę.' },
+    { key: s.id, path: `cwicz/${s.id}`, title: 'Melodia', text: 'Grasz dźwięk po dźwięku. Strona pokazuje, gdzie nacisnąć, i czeka, aż trafisz.' },
+    { key: `${s.id}-nuty`, path: `nuty/${s.id}`, title: 'Lecące nuty', text: 'Kolorowe nuty lecą po pięciolinii do linii. Każdy dźwięk ma swój kolor.' }
+  ];
 
   function head(inst, sec) {
     return `<div class="top"><h1>${INSTRUMENTS[inst].name}</h1><nav class="sub" aria-label="Działy">${SECTIONS.map(([id, t]) =>
@@ -205,13 +337,21 @@
     piosenki(inst) {
       const lv = ['', 'Łatwa', 'Średnia', 'Trudna'];
       main.innerHTML = `${head(inst, 'piosenki')}
-        <p class="lead">Grasz melodię dźwięk po dźwięku. Strona czeka, aż trafisz, więc tempo wybierasz sam${'\u00a0'}lub sama.</p>
-        <ol class="list">${SONGS.map(s => `<li><a href="#/${inst}/cwicz/${s.id}"><span><strong>${s.title}</strong><small>${lv[s.level]}, ${s.notes.length} dźwięków</small></span>${stars(starsOf(inst, s.id))}</a></li>`).join('')}</ol>`;
+        <p class="lead">Każda piosenka ma trzy etapy: rytm, melodię i nuty lecące po pięciolinii. Za każdy etap dostajesz gwiazdkę.</p>
+        <ol class="list">${SONGS.map(s => `<li><a href="#/${inst}/piosenka/${s.id}"><span><strong>${s.title}</strong><small>${lv[s.level]}, ${s.notes.length} dźwięków</small></span>${stars(stagesOf(s).filter(x => starsOf(inst, x.key)).length)}</a></li>`).join('')}</ol>`;
+    },
+    piosenka(inst, id) {
+      const s = SONGS.find(x => x.id === id);
+      if (!s) { location.hash = `#/${inst}/piosenki`; return; }
+      const list = stagesOf(s), next = list.find(x => !starsOf(inst, x.key)) || list[0];
+      main.innerHTML = `${exHead(inst, s.title, 'piosenki')}
+        <ol class="list">${list.map((x, i) => `<li class="${x === next ? 'next' : ''}"><a href="#/${inst}/${x.path}"><b class="num">${i + 1}</b>
+          <span><strong>${x.title}</strong><small>${x.text}</small></span>${x === next ? '<em class="btn">Zacznij</em>' : stars(starsOf(inst, x.key))}</a></li>`).join('')}</ol>`;
     },
     swobodnie(inst) {
       main.innerHTML = `${head(inst, 'swobodnie')}
         ${micAsk('Włącz mikrofon i graj, co chcesz. Strona pokaże, jaki to dźwięk albo akord.')}
-        <section class="stage free"><div class="bigline"><output class="big" id="fnote">–</output><div><p id="fchord" class="say">Zagraj coś</p><p id="fcents" class="muted"></p></div></div>
+        <section class="stage free"><div class="bigline"><output class="big" id="fnote">–</output><div><p id="fchord" class="say">Zagraj coś</p><p id="fcents" class="muted"></p></div>${ear()}</div>
         <div id="fboard"></div><p class="hist" id="fhist" aria-label="Ostatnio zagrane"></p></section>`;
       let cur = null, cand = null, count = 0, hist = [], chordAt = 0;
       const show = m => {
@@ -257,9 +397,9 @@
   /* ---------- ćwiczenie ---------- */
   function findExercise(inst, id) {
     const list = LESSONS[inst], i = list.findIndex(l => l.id === id);
-    if (i >= 0) return { ...list[i], back: 'lekcje', next: list[i + 1] };
+    if (i >= 0) return { ...list[i], back: 'lekcje', next: list[i + 1] && `cwicz/${list[i + 1].id}`, nextLabel: list[i + 1] && `Dalej: ${list[i + 1].title}` };
     const s = SONGS.find(x => x.id === id);
-    if (s) return { id, title: s.title, bpm: s.bpm, song: true, steps: songSteps(s, inst), text: '', back: 'piosenki' };
+    if (s) return { id, title: s.title, bpm: s.bpm, song: true, steps: songSteps(s, inst), text: '', back: `piosenka/${id}`, next: `nuty/${id}`, nextLabel: 'Dalej: lecące nuty' };
     const c = id.replace('akord-', '');
     if (id.startsWith('akord-') && Object.hasOwn(CHORDS[inst], c)) return { id, title: `Akord ${chordName(c)}`, text: 'Zagraj ten akord cztery razy, za każdym razem czysto.', steps: Array(4).fill({ c }), back: 'akordy' };
     return null;
@@ -269,19 +409,17 @@
     const ex = findExercise(inst, id);
     if (!ex) { location.hash = `#/${inst}`; return; }
     const steps = ex.steps, piano = inst === 'pianino';
-    const notes = steps.filter(s => s.n != null).map(s => s.n);
     const all = piano ? steps.flatMap(s => (s.c ? chordMidis(inst, s.c) : [s.n])) : [];
     let range = piano ? keyRange(all) : null;
-    const pos = s => position(inst, s.n, s.s);
-    const frets = piano ? 0 : Math.max(5, ...steps.filter(s => s.n != null).map(s => pos(s).f));
-    let i = 0, mistakes = 0, onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, missedAt = -1, demo = 0, done = false, recent = [];
+    const judge = makeJudge(inst);
+    let i = 0, mistakes = 0, missedAt = -1, demo = 0, done = false;
 
-    main.innerHTML = `<div class="top ex"><a class="round" href="#/${inst}/${ex.back}" aria-label="Wróć">${I.back}</a><h1>${ex.title}</h1><span id="count" class="muted"></span></div>
+    main.innerHTML = `${exHead(inst, ex.title, ex.back)}
       ${ex.text ? `<p class="lead">${ex.text}</p>` : ''}
       ${micAsk('Włącz mikrofon, żeby strona słyszała, co grasz. Bez niego możesz klikać dźwięki na rysunku.')}
       <section class="stage"><div class="strip" id="strip"><div>${steps.map((s, k) =>
         `<span class="tok" data-k="${k}" style="--d:${s.d || 1}"><b>${s.c ? chordName(s.c) : name(s.n)}</b>${s.w ? `<small>${s.w}</small>` : ''}</span>`).join('')}</div></div>
-        <div class="bigline"><output class="big" id="target"></output><div><p id="how" class="say"></p><p id="heard" class="heard" aria-live="polite"></p></div></div>
+        <div class="bigline"><output class="big" id="target"></output><div><p id="how" class="say"></p><p id="heard" class="heard" aria-live="polite"></p></div>${ear()}</div>
         <div id="board"></div>
         <div class="tools"><button type="button" class="btn ghost" data-act="one">${I.play}Posłuchaj</button>
         <button type="button" class="btn ghost" data-act="demo" id="demo"></button>
@@ -297,41 +435,30 @@
       let how;
       if (s.c) {
         how = piano ? `Naraz: ${chordMidis(inst, s.c).map(name).join(', ')}` : 'Ułóż palce jak na rysunku i uderz struny';
-        $('#board').innerHTML = piano ? keyboard({ on: chordDots(inst, s.c), ...range }) : fretboard(inst, { dots: chordDots(inst, s.c), mute: chordMute(inst, s.c), frets });
-      } else if (piano) {
-        how = s.f ? `Palec ${s.f} (${FINGERS[s.f]})` : 'Naciśnij podświetlony klawisz';
-        $('#board').innerHTML = keyboard({ on: [{ m: s.n, t: s.f || name(s.n) }], ...range });
+        $('#board').innerHTML = piano ? keyboard({ on: chordDots(inst, s.c), ...range }) : fretboard(inst, { dots: chordDots(inst, s.c), mute: chordMute(inst, s.c) });
       } else {
-        const p = pos(s);
-        how = `Struna ${name(INSTRUMENTS[inst].strings[p.s])}${inst === 'gitara' && p.s === 0 ? ' (najgrubsza)' : inst === 'gitara' && p.s === 5 ? ' (najcieńsza)' : ''}, ${p.f ? `${p.f}. próg` : 'bez dociskania'}`;
-        $('#board').innerHTML = fretboard(inst, { dots: [{ ...p, t: name(s.n) }], frets });
+        how = noteHow(inst, s);
+        $('#board').innerHTML = noteBoard(inst, s, steps);
       }
+      view.noName = !!s.c;
       $('#how').textContent = how;
       const strip = $('#strip');
       strip.querySelectorAll('.tok').forEach((t, j) => { t.classList.toggle('now', j === k); t.classList.toggle('past', j < k); });
       const t = strip.querySelector('.now');
       strip.scrollTo({ left: t.offsetLeft - strip.clientWidth / 2 + t.offsetWidth / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      const dot = $('#board .dot'), sc = $('#board .scroll');
-      if (dot && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = dot.getBoundingClientRect().left - sc.getBoundingClientRect().left - sc.clientWidth / 2;
+      centerBoard();
     }
     function miss() { if (missedAt !== i) { mistakes++; missedAt = i; } }
     function accept(skipped) {
       const s = steps[i];
+      if (!skipped) good(s.c ? chordName(s.c) : name(s.n));
       if (!skipped) say(s.c ? `Dobrze, ${chordName(s.c)}!` : `Dobrze, ${name(s.n)}!`, 'good');
-      recent = [s.c || s.n, ...recent].slice(0, 3);
-      used = onset; judged = onset; same = wrong = strong = 0;
-      if (++i >= steps.length) finish(); else draw();
+      judge.done(s.c || s.n);
+      if (++i >= steps.length) finish(); else { draw(); const t = $(`.tok[data-k="${i - 1}"]`); if (t && !skipped) t.classList.add('pop'); }
     }
     function finish() {
       done = true;
-      const r = mistakes / steps.length, got = r <= 0.08 ? 3 : r <= 0.3 ? 2 : 1, k = `${inst}/${ex.id}`;
-      state.stars[k] = Math.max(state.stars[k] || 0, got);
-      save();
-      $('.stage').innerHTML = `<div class="done">${stars(got)}<h2>${got === 3 ? 'Pięknie zagrane' : got === 2 ? 'Dobra robota' : 'Udało się dojść do końca'}</h2>
-        <p>${mistakes ? `Pomyłki i pominięcia: ${mistakes} na ${steps.length}.` : 'Ani jednej pomyłki.'}</p>
-        <div class="tools"><button type="button" class="btn ${ex.next ? 'ghost' : ''}" data-act="again">Jeszcze raz</button>
-        ${ex.next ? `<a class="btn" href="#/${inst}/cwicz/${ex.next.id}">Dalej: ${ex.next.title}</a>` : `<a class="btn ghost" href="#/${inst}/${ex.back}">Wróć do listy</a>`}</div></div>`;
-      $('#count').textContent = '';
+      finishCard(inst, { key: ex.id, mistakes, total: steps.length, next: ex.next, nextLabel: ex.nextLabel, back: ex.back });
     }
     const sound = (s, dur) => (s.c ? L.play(inst, chordMidis(inst, s.c), dur, piano ? 0 : 0.03) : L.play(inst, [s.n], dur));
     function stopDemo() { if (!demo) return; clearTimeout(demo); demo = 0; L.silence(); if (!done && $('#demo')) { demoBtn(); draw(); } }
@@ -359,7 +486,7 @@
       one: () => { stopDemo(); sound(steps[i], 1.6); },
       demo: () => (demo ? stopDemo() : runDemo()),
       skip: () => { stopDemo(); miss(); say('Pominięte'); accept(true); },
-      again: () => route()
+      restart: () => route()
     };
     view.press = m => {
       if (done) return;
@@ -367,52 +494,19 @@
       L.play(inst, [m]);
       const s = steps[i];
       if (s.c) return;
-      if (m === s.n) accept(); else { miss(); say(`To jest ${name(m)}`, 'bad'); }
+      if (m === s.n) accept(); else { miss(); bad(name(m)); say(`To jest ${name(m)}`, 'bad'); }
     };
     view.frame = f => {
-      if (done || demo || f.muted) { same = wrong = strong = 0; return; }
-      if (f.onset) { onset++; onsetAt = f.now; same = wrong = strong = 0; }
-      const s = steps[i], fresh = onset !== used;
-      if (s.c) {
-        // Inny akord niż poprzedni nie wymaga skoku głośności: szybka zmiana go nie daje.
-        if (!f.peaks || !(fresh || s.c !== recent[0]) || f.now - onsetAt < 180) return;
-        const r = S.checkChord(f.peaks, chordMidis(inst, s.c));
-        // Na pianinie ten sam akord oktawę niżej lub wyżej też jest dobry.
-        const ok = r.ok || (piano && [-12, 12].some(o => S.checkChord(f.peaks, chordMidis(inst, s.c).map(m => m + o)).ok));
-        strong = ok ? strong + 1 : 0;
-        if (strong >= 2) { accept(); return; }
-        if (fresh && f.now - onsetAt > 900 && judged !== onset && !strong) {
-          judged = onset;
-          miss();
-          const played = piano ? null : chordDots(inst, s.c);
-          if (r.foreign >= 0.08) say('Słychać obcy dźwięk. Sprawdź, czy palce są na właściwych miejscach', 'bad');
-          else say(`Nie słychać: ${r.missing.map(k => (piano ? name(chordMidis(inst, s.c)[k]) : `struna ${name(INSTRUMENTS[inst].strings[played[k].s])}`)).join(', ') || 'całego akordu'}`, 'bad');
-        }
-        return;
-      }
-      const allowed = fresh || !recent.includes(s.n);
-      if (f.peaks && fresh && f.now - onsetAt > 120) {
-        strong = S.noteStrength(f.peaks, s.n) > 0 ? strong + 1 : 0;
-        // Druga metoda: poprzednia struna jeszcze brzmi i zagłusza pomiar wysokości.
-        if (strong >= 3) { accept(); return; }
-      }
-      if (!f.pitch) return;
-      const m = Math.round(f.pitch.midi);
-      if (Math.abs(f.pitch.midi - s.n) < 0.5) {
-        wrong = 0;
-        if (allowed && ++same >= 3) accept();
-        return;
-      }
-      same = 0;
-      if (!fresh || judged === onset || strong) return;
-      wrong = m === wrongM ? wrong + 1 : 1;
-      wrongM = m;
-      if (wrong >= 9) {
-        judged = onset;
-        miss();
-        const oct = (m - s.n) % 12 === 0;
-        say(oct ? `${name(m)}, ale ${m < s.n ? 'za nisko' : 'za wysoko'}. Zagraj w miejscu z rysunku` : `Słyszę ${name(m)}. Potrzebny dźwięk jest ${m < s.n ? 'wyżej' : 'niżej'}`, 'bad');
-      }
+      if (done || demo) { judge.reset(); return; }
+      const s = steps[i], r = judge.feed(f, s);
+      if (!r) return;
+      if (r.ok) { accept(); return; }
+      miss();
+      if (r.wrong != null) { bad(name(r.wrong)); say(wrongText(r.wrong, s.n), 'bad'); return; }
+      bad('');
+      if (r.chord.foreign >= 0.08) { say('Słychać obcy dźwięk. Sprawdź, czy palce są na właściwych miejscach', 'bad'); return; }
+      const played = chordDots(inst, s.c);
+      say(`Nie słychać: ${r.chord.missing.map(k => (piano ? name(played[k].m) : `struna ${name(INSTRUMENTS[inst].strings[played[k].s])}`)).join(', ') || 'całego akordu'}`, 'bad');
     };
     autoMic();
   }
@@ -512,7 +606,10 @@
       drawTabs(inst);
       view.listenTo = INSTRUMENTS[inst].of;
       L.range = S.RANGES[inst];
-      if (b === 'cwicz') practice(inst, c || ''); else (Object.hasOwn(PAGES, b) ? PAGES[b] : PAGES.lekcje)(inst);
+      const ui = { main, I, state, save, name, phone, ear, micAsk, hear, good, bad, route, wrongText, judge: makeJudge, how: noteHow, board: noteBoard, center: centerBoard, head: (t, back) => exHead(inst, t, back), finish: o => finishCard(inst, o) };
+      const stage = { rytm: 'rhythm', nuty: 'staff' }[b];
+      if (stage && SONGS.some(x => x.id === c)) { Object.assign(view, window.SongStages[stage](inst, c, ui)); autoMic(); }
+      else if (b === 'cwicz') practice(inst, c || ''); else (Object.hasOwn(PAGES, b) ? PAGES[b] : PAGES.lekcje)(inst, c);
       document.title = `${INSTRUMENTS[inst].name} – Muzykownia`;
     }
     drawMic();
@@ -525,6 +622,7 @@
   L.onframe = f => {
     const m = $('.meter i', micBtn);
     if (m) m.style.transform = `scaleX(${f.muted ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(f.level + 1e-7) + 72) / 60))})`;
+    earFrame(f);
     if (view.frame) view.frame(f);
   };
   addEventListener('hashchange', () => { route(); scrollTo(0, 0); });

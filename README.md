@@ -7,6 +7,7 @@ https://tpraglowski.github.io/muzykownia/
 - `js/sound.js` – rozpoznawanie dźwięków i akordów, synteza przykładów
 - `js/listener.js` – mikrofon i głośnik
 - `js/data.js` – lekcje, akordy, piosenki, stroje
+- `js/song.js` – etapy piosenek: rytm i lecące nuty
 - `js/app.js` – widoki
 - `node test/sound.test.js` – testy
 

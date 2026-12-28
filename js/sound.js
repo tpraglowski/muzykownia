@@ -103,6 +103,21 @@
     return { freq, clarity: 1 - b };
   }
 
+  // Porównuje odstępy między uderzeniami z długościami nut. Tempo może być trochę inne.
+  function rateRhythm(times, durs, beat) {
+    const marks = durs.map((_, i) => (i < times.length ? 'ok' : 'none'));
+    const n = Math.min(times.length, durs.length) - 1;
+    if (n < 1) return { ok: false, marks };
+    let want = 0;
+    for (let i = 0; i < n; i++) want += durs[i];
+    const b = Math.min(1.7, Math.max(0.6, (times[n] - times[0]) / want / beat)) * beat;
+    for (let i = 0; i < n; i++) {
+      const e = times[i + 1] - times[i] - durs[i] * b, tol = Math.max(0.11, b * (durs[i] < 1 ? 0.24 : 0.34));
+      if (Math.abs(e) > tol) marks[i] = e < 0 ? 'short' : 'long';
+    }
+    return { ok: marks.every(m => m === 'ok'), marks };
+  }
+
   function spectrum(buf) {
     const n = buf.length;
     const re = new Float64Array(n), im = new Float64Array(n);
@@ -214,5 +229,5 @@
     return out;
   }
 
-  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, spectrum, findPeaks, checkChord, noteStrength, renderTone };
+  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, rateRhythm, spectrum, findPeaks, checkChord, noteStrength, renderTone };
 })(typeof window !== 'undefined' ? window : globalThis);

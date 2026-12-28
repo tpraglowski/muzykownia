@@ -101,6 +101,19 @@ for (const inst in D.INSTRUMENTS) {
     else { const p = D.position(inst, st.n, st.s); check(p && p.f >= 0 && p.f <= 8, `${inst} ${l.id}: ${st.n} pozycja ${JSON.stringify(p)}`); }
   }
 }
+for (const s of D.SONGS) {
+  const ph = D.phrases(s), beat = 60 / 90;
+  check(ph.length && ph.every(([a, b]) => b - a >= 4), `${s.id}: fragmenty ${JSON.stringify(ph)}`);
+  for (const [a, b] of ph) {
+    const d = s.notes.slice(a, b).map(x => x.d), t = [0];
+    d.forEach(x => t.push(t[t.length - 1] + x * beat));
+    const play = (k, j) => t.slice(0, d.length).map(x => x * k + (rnd() - 0.5) * 2 * j);
+    for (const k of [0.8, 1, 1.4]) check(S.rateRhythm(play(k, 0.03), d, beat).ok, `${s.id}: dobry rytm odrzucony, tempo ${k}`);
+    const flat = d.map((_, i) => i * beat);
+    if (new Set(d.slice(0, -1)).size > 1) check(!S.rateRhythm(flat, d, beat).ok, `${s.id}: równe nuty zaliczone zamiast ${d}`);
+    check(!S.rateRhythm(play(1, 0).slice(0, -1), d, beat).ok, `${s.id}: zaliczone bez ostatniej nuty`);
+  }
+}
 for (const s of D.SONGS) { const w = s.words; check(!w || w === s.notes.length, `${s.id}: ${w} sylab, ${s.notes.length} nut`); }
 }
 
