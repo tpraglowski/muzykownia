@@ -122,8 +122,63 @@
     song('cicha', 'Cicha noc', 3, 96, 'G4:1.5 A4:.5 G4 E4:3 | G4:1.5 A4:.5 G4 E4:3 | D5:2 D5 B4:3 | C5:2 C5 G4:3 | A4:2 A4 C5:1.5 B4:.5 A4 | G4:1.5 A4:.5 G4 E4:3 | A4:2 A4 C5:1.5 B4:.5 A4 | G4:1.5 A4:.5 G4 E4:3 | D5:2 D5 F5:1.5 D5:.5 B4 | C5:3 E5:3 | C5 G4 E4 G4:1.5 F4:.5 D4 | C4:3')
   ];
   function songSteps(s, inst) {
+    if (s.own) return s.notes;
     const t = INSTRUMENTS[inst].shift + (s.shift[inst] || 0);
     return s.notes.map(x => ({ n: x.n + t, d: x.d, w: x.w }));
+  }
+
+  // Własna piosenka z zapisu { id, inst, title, bpm, notes: [[dźwięk, długość, struna], …] }
+  const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  function ownSong(r) {
+    let t = 0;
+    const notes = r.notes.map(([n, d, s]) => { const x = { n, d, w: '', b: Math.floor(t / 4 + 1e-6) }; if (s != null) x.s = s; t += d; return x; });
+    return { id: r.id, inst: r.inst, title: esc(r.title), bpm: r.bpm, own: true, words: 0, notes };
+  }
+  let own = [];
+  const setOwn = list => { own = list.filter(r => !r.del).map(ownSong); };
+  const findSong = (id, inst) => SONGS.find(s => s.id === id) || own.find(s => s.id === id && s.inst === inst);
+  const ownSongs = inst => own.filter(s => s.inst === inst);
+
+  // Czyta tabulaturę tekstową (najcieńsza struna na górze) → { notes: [[dźwięk, długość, struna]] } albo { error }
+  const DUR = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+  function parseTab(text, strings) {
+    const N = strings.length, groups = [];
+    let run = [];
+    const flush = () => { if (run.length) groups.push(run); run = []; };
+    for (const raw of String(text).replace(/\r/g, '').replace(/[–—−]/g, '-').split('\n')) {
+      let l = raw.replace(/^\s*[A-Ha-h][#b♯♭]?\s*(?=[|:\-\d])/, '').trim().replace(/^[|:]+/, '');
+      const cut = l.lastIndexOf('|');
+      if (cut >= 0 && !l.slice(cut).includes('-')) l = l.slice(0, cut + 1);
+      if ((l.match(/-/g) || []).length >= 3 && /^[\d\-|hpbrstvxHPBRSTVX/\\~^().*<>=:\s]+$/.test(l)) run.push(l); else flush();
+    }
+    flush();
+    if (!groups.length) return { error: 'Nie widzę tu tabulatury. Potrzebne są linijki z kreskami i cyframi' };
+    if (groups.some(g => g.length % N)) return { error: `Każdy fragment musi mieć ${N} linijek, po jednej na strunę` };
+    const ev = new Map();
+    let base = 0;
+    for (const g of groups) for (let q = 0; q < g.length; q += N) {
+      const rows = g.slice(q, q + N), width = Math.max(...rows.map(r => r.length)), shift = [];
+      for (let c = 0, bars = 0; c <= width; c++) { shift[c] = c - bars; if (rows.every(r => r[c] === '|')) bars++; }
+      rows.forEach((r, i) => {
+        for (const m of r.matchAll(/\d+/g)) {
+          const parts = +m[0] > 24 ? [...m[0]] : [m[0]];
+          parts.forEach((p, j) => {
+            const at = base + shift[m.index + j], s = N - 1 - i, n = strings[s] + +p, was = ev.get(at);
+            if (!was || n > was.n) ev.set(at, { n, s, f: +p });
+          });
+        }
+      });
+      base += shift[width];
+    }
+    const list = [...ev.entries()].sort((a, b) => a[0] - b[0]);
+    if (!list.length) return { error: 'W tej tabulaturze nie ma żadnych cyfr' };
+    if (list.some(([, e]) => e.f > 12)) return { error: 'Strona rozumie progi od 0 do 12, a tu są wyższe' };
+    // Najczęstszy odstęp uznajemy za ósemkę.
+    const gaps = list.slice(1).map((x, i) => x[0] - list[i][0]), count = {};
+    gaps.forEach(g => { count[g] = (count[g] || 0) + 1; });
+    const unit = +Object.keys(count).sort((a, b) => count[b] - count[a] || a - b)[0] || 1;
+    const near = v => DUR.reduce((b, d) => (Math.abs(Math.log(d / v)) < Math.abs(Math.log(b / v)) ? d : b));
+    return { notes: list.map(([, e], i) => [e.n, i < gaps.length ? near(gaps[i] / unit * 0.5) : 1, e.s]) };
   }
 
   // Krótkie fragmenty do ćwiczenia rytmu: [od, do). Każdy układ długości tylko raz.
@@ -152,5 +207,5 @@
     return best;
   }
 
-  root.Data = { INSTRUMENTS, TUNINGS, CHORDS, chordMidis, LESSONS, SONGS, songSteps, phrases, position };
+  root.Data = { INSTRUMENTS, TUNINGS, CHORDS, chordMidis, LESSONS, SONGS, songSteps, phrases, parseTab, ownSong, setOwn, findSong, ownSongs, position };
 })(typeof window !== 'undefined' ? window : globalThis);

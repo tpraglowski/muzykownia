@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { INSTRUMENTS, TUNINGS, CHORDS, chordMidis, LESSONS, SONGS, songSteps, position } = window.Data;
+  const { INSTRUMENTS, TUNINGS, CHORDS, chordMidis, LESSONS, SONGS, songSteps, position, findSong, ownSongs, setOwn } = window.Data;
   const L = window.Listener, S = window.Sound;
   const $ = (q, el = document) => el.querySelector(q);
   const main = $('#main'), micBtn = $('#mic');
@@ -9,8 +9,12 @@
   const KEY = 'muzykownia';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* pusty zapis */ }
-  const state = Object.assign({ inst: 'gitara', names: 'pl', sens: 6, mic: '', a4: 440, stars: {}, tuner: 'gitara', tuning: {} }, saved);
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* tryb prywatny */ } };
+  const state = Object.assign({ inst: 'gitara', names: 'pl', sens: 6, mic: '', a4: 440, stars: {}, songs: [], owner: '', account: false, tuner: 'gitara', tuning: {} }, saved);
+  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* tryb prywatny */ } };
+  const save = () => { store(); A.saved(); };
+  const A = window.Account;
+  setOwn(state.songs);
+  const songsChanged = () => { setOwn(state.songs); save(); };
 
   /* ---------- nazwy ---------- */
   const NAMES = {
@@ -31,6 +35,9 @@
     skip: icon('<path d="M5 5l8 7-8 7M18 5v14"/>'),
     back: icon('<path d="M15 5l-7 7 7 7"/>'),
     check: icon('<path d="M5 12.500l4.500 4.500L19 7.500"/>'),
+    user: icon('<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>'),
+    plus: icon('<path d="M12 5v14M5 12h14"/>'),
+    google: icon('<path d="M12 10.500v3.400h5c-.5 2.300-2.400 3.700-5 3.700a5.600 5.600 0 1 1 3.700-9.800l2.500-2.500A9.200 9.200 0 1 0 12 21.200c5.300 0 8.900-3.700 8.900-9 0-.6-.1-1.200-.2-1.700z"/>', true),
     star: icon('<path d="M12 2.800l2.900 5.900 6.500.900-4.700 4.600 1.100 6.500L12 17.600l-5.800 3.100 1.100-6.500L2.600 9.600l6.500-.900z"/>', true)
   };
   const stars = k => `<span class="stars" role="img" aria-label="${k} z 3 gwiazdek">${[1, 2, 3].map(i => `<i class="${i <= k ? 'on' : ''}">${I.star}</i>`).join('')}</span>`;
@@ -61,7 +68,7 @@
     micBtn.setAttribute('aria-pressed', L.on);
     micBtn.innerHTML = L.on
       ? `${I.mic}<span>Słucham <span class="who">${view.listenTo}</span></span><b class="meter"><i></i></b>`
-      : `${I.mic}<span>Włącz mikrofon</span>`;
+      : `${I.mic}<span><span class="verb">Włącz </span>mikrofon</span>`;
     document.querySelectorAll('.mic-ask').forEach(el => {
       el.hidden = L.on && !L.silent;
       if (L.on) { el.innerHTML = '<p>Mikrofon jest włączony, ale nic z niego nie słychać. Sprawdź, czy nie jest wyciszony, albo wybierz inny w Ustawieniach na dole strony.</p>'; return; }
@@ -116,7 +123,7 @@
     const y = s => top + (n - 1 - s) * gap, x = f => (f === 0 ? x0 - 26 : x0 + (f - 0.5) * fw);
     const bottom = top + gap * (n - 1);
     let o = `<rect class="wood" x="${x0}" y="${top - 16}" width="${W - x0 - 14}" height="${bottom - top + 32}" rx="4"/>`;
-    for (const f of [3, 5, 7]) if (f <= frets) o += `<circle class="inlay" cx="${x(f)}" cy="${(top + bottom) / 2}" r="7"/>`;
+    for (const f of [3, 5, 7, 9, 12]) if (f <= frets) o += `<circle class="inlay" cx="${x(f)}" cy="${(top + bottom) / 2}" r="7"/>`;
     for (let f = 0; f <= frets; f++) {
       o += `<path class="${f ? 'fret' : 'nut'}" d="M${x0 + f * fw} ${top - 16}V${bottom + 16}"/>`;
       if (f) o += `<text class="fnum" x="${x(f)}" y="${H - 4}">${f}</text>`;
@@ -129,7 +136,7 @@
         o += `<rect class="hit" data-m="${m + f}" data-s="${s}" x="${f ? x0 + (f - 1) * fw : x0 - 50}" y="${y(s) - gap / 2}" width="${f ? fw : 50}" height="${gap}"/>`;
     });
     for (const d of dots) if (d.f <= frets) o += `<g class="dot"><circle cx="${x(d.f)}" cy="${y(d.s)}" r="16" ${d.c ? `style="fill:${d.c}"` : ''}/><text x="${x(d.f)}" y="${y(d.s) + 6}">${d.t || ''}</text></g>`;
-    return `<div class="scroll"><svg class="board" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gryf ${INSTRUMENTS[inst].of}">${o}</svg></div>`;
+    return `<div class="scroll"><svg class="board" ${frets > 7 ? `style="min-width:${frets * 62}px"` : ''} viewBox="0 0 ${W} ${H}" role="img" aria-label="Gryf ${INSTRUMENTS[inst].of}">${o}</svg></div>`;
   }
   // on: [{ m, t, cls }]
   function keyboard({ on = [], from = 60, to = 83 }) {
@@ -168,7 +175,7 @@
   // Palcem dopiero po puszczeniu, żeby przewijanie nie grało dźwięków.
   const press = e => {
     const h = e.target.closest('[data-m]');
-    if (h && view.press) view.press(+h.dataset.m);
+    if (h && view.press) view.press(+h.dataset.m, h.dataset.s == null ? null : +h.dataset.s);
   };
   let touch = false;
   main.addEventListener('pointerdown', e => { touch = e.pointerType === 'touch'; if (!touch) press(e); });
@@ -342,17 +349,23 @@
     },
     piosenki(inst) {
       const lv = ['', 'Łatwa', 'Średnia', 'Trudna'];
+      const row = (s, info) => `<li><a href="#/${inst}/piosenka/${s.id}"><span><strong>${s.title}</strong><small>${info}</small></span>${stars(stagesOf(s).filter(x => starsOf(inst, x.key)).length)}</a></li>`;
       main.innerHTML = `${head(inst, 'piosenki')}
         <p class="lead">Każda piosenka ma trzy etapy: rytm, melodię i nuty lecące po pięciolinii. Za każdy etap dostajesz gwiazdkę.</p>
-        <ol class="list">${SONGS.map(s => `<li><a href="#/${inst}/piosenka/${s.id}"><span><strong>${s.title}</strong><small>${lv[s.level]}, ${s.notes.length} dźwięków</small></span>${stars(stagesOf(s).filter(x => starsOf(inst, x.key)).length)}</a></li>`).join('')}</ol>`;
+        <h2 class="sec">Moje piosenki</h2>
+        <ol class="list">${ownSongs(inst).map(s => row(s, `${s.notes.length} dźwięków`)).join('')}
+          <li><a class="add" href="#/${inst}/edytor">${I.plus}<span><strong>Dodaj piosenkę</strong><small>${inst === 'pianino' ? 'Klikaj klawisze i ułóż melodię.' : 'Klikaj w gryf albo wklej tabulaturę.'}</small></span></a></li></ol>
+        <h2 class="sec">Gotowe piosenki</h2>
+        <ol class="list">${SONGS.map(s => row(s, `${lv[s.level]}, ${s.notes.length} dźwięków`)).join('')}</ol>`;
     },
     piosenka(inst, id) {
-      const s = SONGS.find(x => x.id === id);
+      const s = findSong(id, inst);
       if (!s) { location.hash = `#/${inst}/piosenki`; return; }
       const list = stagesOf(s), next = list.find(x => !starsOf(inst, x.key)) || list[0];
       main.innerHTML = `${exHead(inst, s.title, 'piosenki')}
         <ol class="list">${list.map((x, i) => `<li class="${x === next ? 'next' : ''}"><a href="#/${inst}/${x.path}"><b class="num">${i + 1}</b>
-          <span><strong>${x.title}</strong><small>${x.text}</small></span>${x === next ? '<em class="btn">Zacznij</em>' : stars(starsOf(inst, x.key))}</a></li>`).join('')}</ol>`;
+          <span><strong>${x.title}</strong><small>${x.text}</small></span>${x === next ? '<em class="btn">Zacznij</em>' : stars(starsOf(inst, x.key))}</a></li>`).join('')}</ol>
+        ${s.own ? `<p class="after"><a class="btn ghost" href="#/${inst}/edytor/${s.id}">Edytuj piosenkę</a></p>` : ''}`;
     },
     swobodnie(inst) {
       main.innerHTML = `${head(inst, 'swobodnie')}
@@ -404,7 +417,7 @@
   function findExercise(inst, id) {
     const list = LESSONS[inst], i = list.findIndex(l => l.id === id);
     if (i >= 0) return { ...list[i], back: 'lekcje', next: list[i + 1] && `cwicz/${list[i + 1].id}`, nextLabel: list[i + 1] && `Dalej: ${list[i + 1].title}` };
-    const s = SONGS.find(x => x.id === id);
+    const s = findSong(id, inst);
     if (s) return { id, title: s.title, bpm: s.bpm, song: true, steps: songSteps(s, inst), text: '', back: `piosenka/${id}`, next: `nuty/${id}`, nextLabel: 'Dalej: lecące nuty' };
     const c = id.replace('akord-', '');
     if (id.startsWith('akord-') && Object.hasOwn(CHORDS[inst], c)) return { id, title: `Akord ${chordName(c)}`, text: 'Zagraj ten akord cztery razy, za każdym razem czysto.', steps: Array(4).fill({ c }), back: 'akordy' };
@@ -594,12 +607,73 @@
     autoMic();
   }
 
+  function freeBoard(inst, note) {
+    if (inst === 'pianino') return keyboard({ on: note ? [{ m: note[0], t: name(note[0]) }] : [], from: 48, to: 83 });
+    return fretboard(inst, { dots: note ? [{ ...position(inst, note[0], note[2]), t: name(note[0]) }] : [], frets: 12 });
+  }
+
+  /* ---------- konto ---------- */
+  function drawUser(active) {
+    const u = $('#user');
+    u.innerHTML = `${I.user}<span>${A.user ? 'Konto' : 'Zaloguj się'}</span>`;
+    u.setAttribute('aria-label', A.user ? 'Konto' : 'Zaloguj się');
+    u.classList.toggle('on', !!A.user);
+    if (active) u.setAttribute('aria-current', 'page'); else if (active === false) u.removeAttribute('aria-current');
+  }
+  let accountError = '', busy = false;
+  function konto() {
+    const u = A.user, songs = state.songs.filter(s => !s.del).length, got = Object.values(state.stars).reduce((a, b) => a + b, 0);
+    main.innerHTML = `<div class="top"><h1>Konto</h1></div><section class="stage account">${u ? `
+      <h2 id="who"></h2>
+      <p>${A.status === 'error' ? 'Nie udało się połączyć z kontem. Postęp jest zapisany na tym urządzeniu i wyśle się później.' : A.status === 'ok' ? `Zapisane na koncie: gwiazdki ${got}, własne piosenki ${songs}.` : 'Wczytuję postęp z konta…'}</p>
+      <div class="tools"><button type="button" class="btn" data-act="out" ${busy ? 'disabled' : ''}>Wyloguj się</button><button type="button" class="btn ghost danger" data-act="erase">Usuń moje dane z konta</button></div>
+      <p class="muted">Po wylogowaniu gwiazdki i piosenki znikną z tego urządzenia, ale zostaną na koncie.</p>` : `
+      <h2>Zapisz swój postęp</h2>
+      <p>Po zalogowaniu gwiazdki i własne piosenki zapisują się na koncie. Zobaczysz je na telefonie i na komputerze. Bez konta strona działa tak samo, tylko postęp zostaje na tym urządzeniu.</p>
+      <div class="tools"><button type="button" class="btn google" data-act="google" ${A.ready && !busy ? '' : 'disabled'}>${I.google}Zaloguj się przez Google</button></div>`}
+      <p class="heard bad" role="alert">${accountError || (A.configured ? '' : 'Logowanie nie jest jeszcze ustawione na tej stronie.')}</p></section>`;
+    if (u) $('#who').textContent = u.displayName ? `Cześć, ${u.displayName}` : 'Jesteś na koncie';
+    const run = async fn => {
+      accountError = ''; busy = true; konto();
+      try { await fn(); } catch (e) { accountError = e.message; }
+      busy = false;
+      if (location.hash === '#/konto') konto();
+    };
+    view.act = {
+      google: () => run(A.signIn),
+      out: () => run(A.signOut),
+      erase: b => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Na pewno usunąć wszystko?'; return; } run(A.erase); }
+    };
+    if (A.configured && !A.ready) A.load().catch(() => { accountError = 'Nie udało się połączyć. Sprawdź internet i otwórz tę stronę ponownie.'; if (location.hash === '#/konto') konto(); });
+  }
+  A.io = {
+    get: () => ({ stars: state.stars, songs: state.songs, owner: state.owner }),
+    set: (d, owner) => { state.stars = d.stars; state.songs = d.songs; state.owner = owner; state.account = true; setOwn(state.songs); store(); },
+    clear: () => { state.stars = {}; state.songs = []; state.owner = ''; state.account = false; setOwn([]); store(); }
+  };
+  let listSig = '';
+  A.onchange = () => {
+    drawUser();
+    const h = location.hash.split('/');
+    if (h[1] === 'konto') { konto(); return; }
+    // Listy odświeżamy po wczytaniu konta, ale nigdy w trakcie ćwiczenia.
+    const sig = JSON.stringify([state.stars, state.songs]);
+    if (sig !== listSig && (!h[2] || ['lekcje', 'piosenki'].includes(h[2])) && h[1] !== 'stroik') route();
+    listSig = sig;
+  };
+
   /* ---------- nawigacja ---------- */
   function route() {
     if (view.leave) view.leave();
     const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
     view = { listenTo: '' };
-    if (a === 'stroik') {
+    drawUser(a === 'konto');
+    if (a === 'konto') {
+      drawTabs('');
+      document.title = 'Konto – Muzykownia';
+      view.listenTo = INSTRUMENTS[state.inst].of;
+      konto();
+    } else if (a === 'stroik') {
       document.body.dataset.inst = 'stroik';
       drawTabs('stroik');
       view.listenTo = INSTRUMENTS[state.tuner].of;
@@ -614,9 +688,10 @@
       drawTabs(inst);
       view.listenTo = INSTRUMENTS[inst].of;
       L.range = S.RANGES[inst];
-      const ui = { main, I, state, save, name, phone, ear, micAsk, hear, good, bad, route, wrongText, judge: makeJudge, how: noteHow, board: noteBoard, center: centerBoard, head: (t, back) => exHead(inst, t, back), finish: o => finishCard(inst, o) };
+      const ui = { songsChanged, freeBoard, main, I, state, save, name, phone, ear, micAsk, hear, good, bad, route, wrongText, judge: makeJudge, how: noteHow, board: noteBoard, center: centerBoard, head: (t, back) => exHead(inst, t, back), finish: o => finishCard(inst, o) };
       const stage = { rytm: 'rhythm', nuty: 'staff' }[b];
-      if (stage && SONGS.some(x => x.id === c)) { Object.assign(view, window.SongStages[stage](inst, c, ui)); autoMic(); }
+      if (stage && findSong(c, inst)) { Object.assign(view, window.SongStages[stage](inst, c, ui)); autoMic(); }
+      else if (b === 'edytor') Object.assign(view, window.MySongs.editor(inst, c, ui));
       else if (b === 'cwicz') practice(inst, c || ''); else (Object.hasOwn(PAGES, b) ? PAGES[b] : PAGES.lekcje)(inst, c);
       document.title = `${INSTRUMENTS[inst].name} – Muzykownia`;
     }
@@ -653,6 +728,7 @@
   });
   applySet();
   route();
+  if (state.account && A.configured) A.load().catch(() => {});
 
   /* ---------- instalacja na telefonie ---------- */
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

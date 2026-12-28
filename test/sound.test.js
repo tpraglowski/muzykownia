@@ -117,6 +117,16 @@ for (const s of D.SONGS) {
 for (const s of D.SONGS) { const w = s.words; check(!w || w === s.notes.length, `${s.id}: ${w} sylab, ${s.notes.length} nut`); }
 }
 
+if (part.startsWith('5')) {
+  // tabulatura: własny przykład, nie prawdziwy utwór
+  const g = D.INSTRUMENTS.gitara.strings, tab = 'Zwrotka:\ne|-----0---|---3-----| x2\nB|---1---1-|---------|\nG|-0-------|-2-------|\nD|---------|---------|\nA|---------|-------10|\nE|---------|---------|\n\ne|---------|\nB|---------|\nG|---------|\nD|---------|\nA|---------|\nE|-3-----0-|';
+  const r = D.parseTab(tab, g);
+  check(JSON.stringify(r.notes) === JSON.stringify([[55, .5, 3], [60, .5, 4], [64, .5, 5], [60, .75, 4], [57, .5, 3], [67, 1, 5], [55, .75, 1], [43, 1.5, 0], [40, 1, 0]]), 'tabulatura: ' + JSON.stringify(r));
+  check(D.parseTab('ala ma kota', g).error && D.parseTab('e|--0--|\nB|--0--|', g).error && D.parseTab('', g).error, 'zła tabulatura przyjęta');
+  const own = D.ownSong({ id: 'x', inst: 'gitara', title: '<img src=x onerror=1>', bpm: 90, notes: r.notes });
+  check(!own.title.includes('<') && D.songSteps(own, 'gitara')[0].s === 3 && D.phrases(own).length > 0, 'własna piosenka');
+}
+
 // 6. każde uderzenie wykryte raz, także powtórzone na brzmiącej strunie
 if (part.startsWith('6')) {
   let miss = 0, extra = 0, all = 0;

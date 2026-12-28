@@ -195,6 +195,21 @@ input[type="range"] { accent-color: var(--ink); min-height: 44px; width: 200px; 
 .fly { min-height: 104px; } .fly .big { font-size: 60px; min-width: 1.5em; text-align: center; padding: 6px 0 12px; border-radius: 16px; background: var(--n); letter-spacing: 0; }
 .seg { display: flex; border: 2px solid var(--ink); border-radius: 22px; overflow: hidden; } .seg button { border: 0; background: none; min-height: 40px; padding: 4px 16px; font-weight: 600; } .seg [aria-pressed="true"] { background: var(--ink); color: #fff; } .seg :focus-visible { outline-offset: -5px; }
 
+/* ---------- konto i własne piosenki ---------- */
+#user { align-self: center; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 22px; color: #fff; text-decoration: none; font-weight: 600; white-space: nowrap; }
+#user:hover { background: #ffffff1f; } #user[aria-current], #user.on .ico { background: #fff; color: var(--ink); } #user.on .ico { border-radius: 50%; padding: 2px; width: 1.6em; height: 1.6em; }
+.account h2, .edit h2 { font-size: 26px; font-weight: 800; } .account p { max-width: 62ch; margin-top: 8px; } .account .muted { margin-top: 16px; }
+.btn.google:disabled { background: var(--ink); color: #fff; opacity: .6; padding: 8px 20px; }
+.danger { border-color: var(--bad); color: var(--bad) !important; }
+.sec { font-size: 24px; font-weight: 800; margin: 26px 0 10px; } .lead + .sec { margin-top: 0; }
+.add .ico { width: 28px; height: 28px; } .after { margin-top: 18px; }
+.fields { display: flex; flex-wrap: wrap; gap: 14px 24px; margin-bottom: 16px; } .fields label { display: grid; gap: 4px; font-weight: 600; } .fields label:first-child { flex: 1 1 260px; }
+input[type="text"], textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 10px; background: #fff; color: var(--ink); }
+textarea { font: 15px/1.35 ui-monospace, Consolas, monospace; margin: 10px 0; white-space: pre; overflow-x: auto; }
+.edit details { margin-bottom: 14px; } .edit details p { max-width: 66ch; }
+.strip.ed { margin: 8px 0 14px; border-radius: 14px; min-height: 78px; } .strip.ed > div { padding: 14px; } .strip.ed .tok { border: 0; color: inherit; } .strip.ed .tok.now { color: #fff; }
+.lenseg { width: max-content; max-width: 100%; margin-bottom: 14px; } .lenseg button { min-height: 44px; }
+
 /* ---------- telefon w pionie: zakładki na dole, pod kciukiem ---------- */
 @media (max-width: 600px) {
   body { padding-bottom: calc(66px + env(safe-area-inset-bottom)); font-size: 16px; }
@@ -250,4 +265,5 @@ input[type="range"] { accent-color: var(--ink); min-height: 44px; width: 200px; 
   .ear { width: 60px; height: 60px; } .ear .lvl, .ear .wave { inset: 8px; } .ear b { font-size: 18px; } .ear small { display: none; }
   .flow { margin: -10px -16px 4px; } .flow svg { max-height: 46vh; } .fly { min-height: 62px; } .fly .big { font-size: 34px; } .pad { min-height: 64px; } .bar { height: 84px; } .rhy { margin: 6px 0 10px; } .lens { display: none; }
 }
-@media (max-width: 400px) { .who { display: none; } }
+@media (max-width: 900px) { #user span { display: none; } #user { padding: 0 11px; margin-left: auto; } }
+@media (max-width: 400px) { .who, .verb { display: none; } #mic > span { text-transform: capitalize; } .lenseg button { padding: 4px 2px; } }

@@ -1,7 +1,7 @@
 // Etapy piosenki: rytm (powtórz po stronie) i kolorowe nuty lecące po pięciolinii.
 (function () {
   'use strict';
-  const { SONGS, songSteps, phrases, position, INSTRUMENTS } = window.Data;
+  const { findSong, songSteps, phrases, position, INSTRUMENTS } = window.Data;
   const S = window.Sound, L = window.Listener, $ = (q, el = document) => el.querySelector(q);
 
   /* ---------- nuty ---------- */
@@ -31,7 +31,7 @@
 
   /* ---------- etap 1: rytm ---------- */
   function rhythm(inst, id, ui) {
-    const song = SONGS.find(x => x.id === id), steps = songSteps(song, inst), parts = phrases(song);
+    const song = findSong(id, inst), steps = songSteps(song, inst), parts = phrases(song);
     const beat = 60 / Math.min(100, song.bpm * 0.85);
     let p = 0, phase = 'demo', times = [], timer = 0, mistakes = 0, blockedTo = 0;
     const notes = () => steps.slice(parts[p][0], parts[p][1]);
@@ -143,13 +143,14 @@
   /* ---------- etap 3: nuty lecą po pięciolinii ---------- */
   const CLEF = 'M-2 14C-12 14-14 0-3-3C11-6 19 7 13 18C6 31-22 28-22 4C-22-18 12-30 12-56C12-70 3-74-2-62C-9-44 4 8 7 36C9 52-10 54-11 43';
   function staff(inst, id, ui) {
-    const song = SONGS.find(x => x.id === id), steps = songSteps(song, inst);
+    const song = findSong(id, inst), steps = songSteps(song, inst);
     // Gitarę zapisuje się oktawę wyżej, niż brzmi.
     const written = m => m + (inst === 'gitara' ? 12 : 0);
     const dia = m => { const w = written(m); return 7 * Math.floor(w / 12) + SPELL[w % 12][0]; };
     const at = [];
     steps.reduce((t, s) => { at.push(t); return t + s.d; }, 0);
     const E4 = 7 * 5 + 2, SP = 20, PPB = 112, LINE = 128, BASE = 150;
+    const LOW = BASE + Math.max(0, (E4 - Math.min(...steps.map(x => dia(x.n)))) * SP / 2 - 30);
     const MODES = { wait: ['Czeka na mnie', 0.8], slow: ['Wolno', 0.6], full: ['Normalnie', 1] };
     const judge = ui.judge(inst);
     let mode = MODES[ui.state.flow] ? ui.state.flow : 'wait', pos = -3, i = 0, misses = 0, missedAt = -1, auto = false, raf = 0, last = 0, over = false;
@@ -178,13 +179,13 @@
         o += `<g class="fn" data-k="${k}" transform="translate(${x} 0)">${led}
           <rect class="tail" x="0" y="${y - 6}" width="${Math.max(8, s.d * PPB - 26)}" height="12" rx="6" fill="${c}"/>
           <g transform="translate(0 ${y})">${sp[1] ? `<text class="acc" x="-27" y="8">${sp[1]}</text>` : ''}<g class="head">${glyph(s.d, c, d > E4 + 4)}</g></g>
-          <text class="fl" y="${BASE + 72}">${ui.name(s.n)}</text>${s.w ? `<text class="fw" y="${BASE + 92}">${s.w}</text>` : ''}</g>`;
+          <text class="fl" y="${LOW + 72}">${ui.name(s.n)}</text>${s.w ? `<text class="fw" y="${LOW + 92}">${s.w}</text>` : ''}</g>`;
       });
-      o += `</g><rect x="0" y="0" width="78" height="${BASE + 100}" class="cover"/>`;
+      o += `</g><rect x="0" y="0" width="78" height="${LOW + 100}" class="cover"/>`;
       for (let k = 0; k < 5; k++) o += `<path class="sline" d="M0 ${BASE - k * SP}H78"/>`;
-      o += `<path class="clef" transform="translate(38 ${BASE - SP}) scale(1.05)" d="${CLEF}"/><path id="gate" class="gate" d="M${LINE} ${top - 40}V${BASE + 48}"/><circle id="ring" class="ring" cx="${LINE}" r="16"/>`;
+      o += `<path class="clef" transform="translate(38 ${BASE - SP}) scale(1.05)" d="${CLEF}"/><path id="gate" class="gate" d="M${LINE} ${top - 40}V${LOW + 48}"/><circle id="ring" class="ring" cx="${LINE}" r="16"/>`;
       const svg = $('#staff');
-      svg.setAttribute('viewBox', `0 0 ${W} ${BASE + 100}`);
+      svg.setAttribute('viewBox', `0 0 ${W} ${LOW + 100}`);
       svg.innerHTML = o;
       steps.forEach((_, k) => { if (k < i) el(k).classList.add('hit'); });
       place();

@@ -13,12 +13,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body data-inst="gitara">
 <header>
   <a class="brand" href="#/">Muzykownia</a>
   <nav id="tabs" aria-label="Wybierz instrument"></nav>
+  <a id="user" href="#/konto"></a>
   <button id="mic" type="button"></button>
 </header>
 <main id="main"></main>
@@ -45,13 +46,16 @@
       </label>
     </div>
   </details>
-  <p>Dźwięk z mikrofonu jest analizowany tylko w tej przeglądarce. Strona go nie nagrywa i nigdzie nie wysyła.</p>
+  <p>Dźwięk z mikrofonu jest analizowany tylko w tej przeglądarce. Strona go nie nagrywa i nigdzie nie wysyła. Po zalogowaniu na koncie zapisują się tylko gwiazdki i własne piosenki.</p>
 </footer>
 <div id="live" class="sr" aria-live="polite"></div>
-<script src="js/sound.js?v=5"></script>
-<script src="js/data.js?v=5"></script>
-<script src="js/listener.js?v=5"></script>
-<script src="js/song.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/sound.js?v=6"></script>
+<script src="js/data.js?v=6"></script>
+<script src="js/listener.js?v=6"></script>
+<script src="js/firebase-config.js?v=6"></script>
+<script src="js/account.js?v=6"></script>
+<script src="js/mysongs.js?v=6"></script>
+<script src="js/song.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>
