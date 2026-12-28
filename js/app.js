@@ -223,8 +223,9 @@
   // Ocenia klatki z mikrofonu: { ok } | { wrong: midi } | { chord: wynik } | null
   function makeJudge(inst) {
     const piano = inst === 'pianino';
-    let onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, recent = [], prev = null;
-    const reset = () => { same = wrong = strong = 0; };
+    let onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, recent = [], prev = null, votes = [], tried = null;
+    const names = Object.keys(CHORDS[inst]), voicings = names.map(c => chordMidis(inst, c));
+    const reset = () => { same = wrong = strong = 0; votes = []; tried = null; };
     return {
       reset,
       done(v) { recent = [v, ...recent].slice(0, 3); used = judged = onset; reset(); },
@@ -236,13 +237,18 @@
         const fresh = onset !== used;
         if (s.c) {
           // Inny akord niż poprzedni nie wymaga skoku głośności: szybka zmiana go nie daje.
-          if (!f.peaks || !(fresh || s.c !== recent[0]) || f.now - onsetAt < 180) return null;
-          const midis = chordMidis(inst, s.c), r = S.checkChord(f.peaks, midis);
-          // Na pianinie ten sam akord oktawę niżej lub wyżej też jest dobry.
-          const ok = r.ok || (piano && [-12, 12].some(o => S.checkChord(f.peaks, midis.map(m => m + o)).ok));
-          strong = ok ? strong + 1 : 0;
-          if (strong >= 2) return { ok: true };
-          if (fresh && f.now - onsetAt > 900 && judged !== onset && !strong) { judged = onset; return { chord: r }; }
+          if (!(fresh || s.c !== recent[0])) return null;
+          if (f.peaks && f.now - onsetAt >= 150) {
+            const midis = chordMidis(inst, s.c), at = o => S.checkChord(f.peaks, midis.map(m => m + o), voicings.map(v => v.map(m => m + o)));
+            let r = at(0);
+            // Na pianinie ten sam akord oktawę niżej lub wyżej też jest dobry.
+            if (!r.ok && piano) r = [-12, 12].map(at).find(x => x.ok) || r;
+            votes = [r.ok, ...votes].slice(0, 4);
+            if (!tried || r.fit > tried.fit) tried = r;
+            // Dwa z czterech ostatnich pomiarów wystarczą: na żywo pojedynczy bywa zaszumiony.
+            if (votes.filter(Boolean).length >= 2) return { ok: true };
+          }
+          if (fresh && tried && f.now - onsetAt > 900 && judged !== onset) { judged = onset; return { chord: tried, heard: names[tried.better] }; }
           return null;
         }
         if (f.peaks && fresh && f.now - onsetAt > 120) {
@@ -374,10 +380,10 @@
         if (f.muted) return;
         if (f.peaks) {
           let best = null;
+          const all = Object.keys(CHORDS[inst]).map(c => chordMidis(inst, c));
           for (const c in CHORDS[inst]) {
-            const r = S.checkChord(f.peaks, chordMidis(inst, c));
-            const score = r.foreign + r.missing.length * 0.05;
-            if (r.ok && (!best || score < best.score)) best = { c, score };
+            const r = S.checkChord(f.peaks, chordMidis(inst, c), all);
+            if (r.ok && (!best || r.fit > best.fit)) best = { c, fit: r.fit };
           }
           if (best) { $('#fchord').textContent = `Akord ${chordName(best.c)}`; $('#fcents').textContent = ''; chordAt = f.now; $('#fnote').textContent = chordName(best.c); cur = null; }
         }
@@ -504,7 +510,9 @@
       miss();
       if (r.wrong != null) { bad(name(r.wrong)); say(wrongText(r.wrong, s.n), 'bad'); return; }
       bad('');
-      if (r.chord.foreign >= 0.08) { say('Słychać obcy dźwięk. Sprawdź, czy palce są na właściwych miejscach', 'bad'); return; }
+      if (r.chord.ok) { bad(''); say('Prawie. Uderz jeszcze raz, trochę mocniej', 'bad'); return; }
+      if (r.heard) { bad(chordName(r.heard)); say(`Brzmi bardziej jak ${chordName(r.heard)}. Sprawdź palce`, 'bad'); return; }
+      if (r.chord.foreign >= 0.6 || !r.chord.missing.length) { say('Słychać obcy dźwięk. Sprawdź, czy palce są na właściwych miejscach', 'bad'); return; }
       const played = chordDots(inst, s.c);
       say(`Nie słychać: ${r.chord.missing.map(k => (piano ? name(played[k].m) : `struna ${name(INSTRUMENTS[inst].strings[played[k].s])}`)).join(', ') || 'całego akordu'}`, 'bad');
     };

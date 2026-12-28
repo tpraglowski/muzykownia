@@ -171,28 +171,60 @@
 
   const HARM = [1, 2, 3, 4, 5, 6, 7, 8].map(h => 12 * Math.log2(h));
 
-  // Czy w widmie słychać dokładnie ten zestaw dźwięków?
-  // missing: indeksy brakujących dźwięków, foreign: udział obcych.
-  function checkChord(peaks, midis) {
+  // O ile cały instrument jest przestrojony względem wzorca (w półtonach, -0.5..0.5).
+  function tuningOffset(peaks) {
+    let x = 0, y = 0;
+    for (const p of peaks) {
+      if (p.midi > 88) continue;
+      const a = 2 * Math.PI * p.midi;
+      x += p.mag * Math.cos(a); y += p.mag * Math.sin(a);
+    }
+    return Math.atan2(y, x) / (2 * Math.PI);
+  }
+
+  // Jak dobrze zestaw dźwięków tłumaczy to, co słychać.
+  // missing: indeksy brakujących dźwięków, foreign: udział obcych, fit: ogólne dopasowanie.
+  function fitChord(peaks, midis, off, P = PARAMS) {
     const max = peaks.reduce((m, p) => Math.max(m, p.mag), 0);
-    if (!max) return { ok: false, missing: midis.map((_, i) => i), foreign: 1 };
-    const missing = [], pcs = new Set(), wanted = new Set(midis.map(m => m % 12));
+    if (!max) return { missing: midis.map((_, i) => i), foreign: 1, fit: -1, whole: false };
+    const missing = [], pcs = new Set();
+    let lack = 0;
     midis.forEach((m, i) => {
-      let p = peakNear(peaks, m);
+      let p = peakNear(peaks, m + off, P.tol);
       // Małe mikrofony prawie nie słyszą basu: wystarczy druga harmoniczna.
-      if (m < 48) p = Math.max(p, peakNear(peaks, m + 12));
-      if (p >= max * 0.04) pcs.add(m % 12); else missing.push(i);
+      if (m < 48) p = Math.max(p, peakNear(peaks, m + 12 + off, P.tol));
+      if (p >= max * P.min) pcs.add(m % 12); else missing.push(i);
+      lack += Math.max(0, 1 - p / (max * P.soft));
     });
-    const top = Math.max(...midis) + 4.6; // wyżej są już głównie alikwoty
     let bad = 0, all = 0;
     for (const p of peaks) {
-      if (p.midi > top || p.mag < max * 0.06) continue;
-      all += p.mag;
-      if (!midis.some(m => HARM.some(h => Math.abs(p.midi - m - h) <= 0.5))) bad += p.mag;
+      if (p.mag < max * 0.05) continue;
+      const w = Math.pow(p.mag, P.pow);
+      all += w;
+      if (!midis.some(m => HARM.some(h => Math.abs(p.midi - off - m - h) <= P.tol))) bad += w;
     }
     const foreign = all ? bad / all : 1;
-    const ok = pcs.size === wanted.size && missing.length <= midis.length * 0.25 && foreign < 0.08;
-    return { ok, missing, foreign };
+    return { missing, foreign, fit: 1 - foreign - P.lack * lack / midis.length, whole: pcs.size === new Set(midis.map(m => m % 12)).size && missing.length <= midis.length * 0.25 };
+  }
+  const PARAMS = { tol: 0.36, min: 0.04, soft: 0.25, pow: 1, lack: 1, foreign: 0.6 };
+
+  // Czy zabrzmiał ten akord? Porównujemy go z innymi akordami instrumentu (others),
+  // bo szum, stuknięcie i lekko rozstrojone struny są na żywo zawsze.
+  function checkChord(peaks, midis, others = [], P = PARAMS) {
+    // Poniżej najniższego dźwięku instrumentu są tylko stuknięcia i dudnienie.
+    const low = Math.min(...midis, ...others.flat()) - 1.5;
+    peaks = peaks.filter(p => p.midi > low);
+    const off = tuningOffset(peaks), r = fitChord(peaks, midis, off, P), key = midis.join();
+    const good = r.whole && r.foreign < P.foreign;
+    let best = r.fit, better = -1;
+    others.forEach((o, i) => {
+      if (o.join() === key) return;
+      const f = fitChord(peaks, o, off, P);
+      // Gdy szukany akord nie brzmi, podpowiadamy tylko taki, który naprawdę słychać.
+      if (f.fit > best && (good || (f.whole && f.foreign < P.foreign))) { best = f.fit; better = i; }
+    });
+    const ok = good && better < 0;
+    return { ok, missing: r.missing, foreign: r.foreign, fit: r.fit, better };
   }
 
   // Siła konkretnego dźwięku, gdy inne struny jeszcze brzmią (0 = nie słychać).
@@ -229,5 +261,5 @@
     return out;
   }
 
-  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, rateRhythm, spectrum, findPeaks, checkChord, noteStrength, renderTone };
+  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, rateRhythm, spectrum, findPeaks, checkChord, PARAMS, noteStrength, renderTone };
 })(typeof window !== 'undefined' ? window : globalThis);

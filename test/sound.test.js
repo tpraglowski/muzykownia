@@ -3,7 +3,7 @@ const part = process.argv[2];
 if (!part) {
   const { spawn } = require('child_process');
   let code = 0;
-  for (const p of ['1', '2', '3gitara', '3ukulele', '3pianino', '4', '5', '6'])
+  for (const p of ['1', '2', '3gitara', '3ukulele', '3pianino', '4', '5', '6', '7gitara', '7ukulele', '7pianino'])
     spawn(process.execPath, [__filename, p], { stdio: 'inherit', timeout: 60000 }).on('exit', c => { if (c !== 0) process.exitCode = code = 1; });
   return;
 }
@@ -67,13 +67,13 @@ for (const inst of [part.slice(1)]) {
     const b = mix(inst, D.chordMidis(inst, played).map((m, i) => [m, i * 0.012, 0.1 + 0.12 * rnd()]), { thin, detune: 0.1 });
     const pk = S.findPeaks(S.spectrum(at(b, 0.6)), sr);
     for (const asked of names) {
-      const r = S.checkChord(pk, D.chordMidis(inst, asked));
+      const r = S.checkChord(pk, D.chordMidis(inst, asked), names.map(n => D.chordMidis(inst, n)));
       if (asked === played) { goodN++; if (r.ok) good++; else console.log('  niezaliczony', inst, played, 'thin', thin, r); }
       else { badN++; if (r.ok) { bad++; console.log('  pomylony', inst, 'grane', played, 'pytane', asked, 'thin', thin, r.foreign.toFixed(2)); } }
     }
   }
   for (const asked of names) { const m = D.chordMidis(inst, asked); for (const one of m) // jedna struna to nie akord
-    check(!S.checkChord(S.findPeaks(S.spectrum(at(mix(inst, [[one, 0, .3]]), .6)), sr), m).ok, `${inst} ${asked}: zaliczona jedna struna ${one}`); }
+    check(!S.checkChord(S.findPeaks(S.spectrum(at(mix(inst, [[one, 0, .3]]), .6)), sr), m, names.map(n => D.chordMidis(inst, n))).ok, `${inst} ${asked}: zaliczona jedna struna ${one}`); }
 }
 console.log(`akordy: dobre ${good}/${goodN}, fałszywe ${bad}/${badN}`);
 check(good / goodN > 0.97, 'za mało zaliczonych'); check(bad / badN < 0.01, 'za dużo pomyłek');
@@ -135,6 +135,15 @@ if (part.startsWith('6')) {
   }
   console.log(`uderzenia: ${all}, przegapione ${miss}, podwójne ${extra}`);
   check(miss <= all * 0.03 && extra <= all * 0.03, 'słabe wykrywanie uderzeń');
+}
+
+// 7. akordy jak na żywo: rozstrojone, nierówne, ze stuknięciem i szumem
+if (part.startsWith('7')) {
+  const inst = part.slice(1), all = require('./real.js')(inst, 20, 77), names = Object.keys(D.CHORDS[inst]), V = names.map(n => D.chordMidis(inst, n));
+  let ok = 0, fa = 0;
+  for (const x of all) names.forEach((n, i) => { if (S.checkChord(x.peaks, V[i], V).ok) { if (n === x.name) ok++; else fa++; } });
+  console.log(`${inst} na żywo: złapane ${(100 * ok / all.length).toFixed(0)}%, pomylone ${(100 * fa / all.length / (names.length - 1)).toFixed(2)}%`);
+  check(ok / all.length > 0.88 && fa / all.length / (names.length - 1) < 0.01, 'akordy na żywo');
 }
 
 console.log(`część ${part}:`, fails ? `${fails} błędów` : 'wszystko OK'); process.exit(fails ? 1 : 0);
