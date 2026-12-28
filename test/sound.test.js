@@ -4,7 +4,7 @@ if (!part) {
   const { spawn } = require('child_process');
   let code = 0;
   for (const p of ['1', '2', '3gitara', '3ukulele', '3pianino', '4', '5', '6'])
-    spawn(process.execPath, [__filename, p], { stdio: 'inherit' }).on('exit', c => { if (c) process.exitCode = code = 1; });
+    spawn(process.execPath, [__filename, p], { stdio: 'inherit', timeout: 60000 }).on('exit', c => { if (c !== 0) process.exitCode = code = 1; });
   return;
 }
 require('../js/sound.js'); require('../js/data.js');
@@ -39,6 +39,10 @@ for (const [inst, lo, hi] of [['gitara', 38, 76], ['ukulele', 50, 81], ['pianino
     check(Math.abs(c) < (inst === 'pianino' ? 12 : 6), `${inst} midi ${m} thin=${thin}: ${c.toFixed(1)} centów`);
   }
 console.log('największy błąd wysokości (centy):', worst.toFixed(2));
+for (let m = 48; m <= 77; m++) { // ciche pianino w szumie
+  const r = S.detectPitch(at(mix('pianino', [[m, 0, 0.004]], { noise: 0.001 }), 0.5), sr, S.RANGES.pianino);
+  check(r && Math.abs(S.freqToMidi(r.freq) - m) < 0.3, `ciche pianino ${m}: ${r && S.freqToMidi(r.freq).toFixed(2)}`);
+}
 check(!S.detectPitch(at(mix('gitara', [], { noise: 0.1 }), 1), sr, S.RANGES.gitara), 'szum uznany za dźwięk');
 }
 

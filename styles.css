@@ -135,3 +135,4 @@ input[type="range"] { accent-color: var(--ink); min-height: 44px; width: 200px; 
   .chords { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#set-mic { max-width: 260px; }

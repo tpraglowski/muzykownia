@@ -2,13 +2,14 @@
 (function () {
   'use strict';
   const S = window.Sound, N = 16384;
-  let ctx, stream, source, analyser, raf = 0, wanted = false, muteUntil = 0;
-  let lastPitch = 0, lastSpec = 0;
+  let ctx, stream, source, filters, analyser, gate, startedAt = 0, heardAt = 0, timer = 0, wanted = false, muteUntil = 0;
+  let lastSpec = 0;
   const buf = new Float32Array(N), onsets = S.onsetDetector(), cache = new Map(), playing = new Set();
 
   const L = {
-    on: false, range: S.RANGES.gitara, threshold: 0.006, a4: 440,
-    onframe: () => {}, onchange: () => {}
+    on: false, range: S.RANGES.gitara, threshold: 0.0008, device: '', a4: 440,
+    onframe: () => {}, onchange: () => {}, silent: false,
+    devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId)
   };
 
   function audio() {
@@ -26,9 +27,9 @@
     let st;
     try {
       // Filtry do rozmów psują dźwięk instrumentu, więc je wyłączamy.
-      st = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-      });
+      const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+      if (L.device) audio.deviceId = { ideal: L.device };
+      st = await navigator.mediaDevices.getUserMedia({ audio });
     } catch (e) {
       const msg = {
         NotAllowedError: 'Mikrofon jest zablokowany. Kliknij ikonę obok adresu strony, zezwól na mikrofon i spróbuj ponownie.',
@@ -46,35 +47,48 @@
     source = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = N;
-    source.connect(analyser);
+    // Odcinamy buczenie i dudnienie poniżej najniższego dźwięku instrumentu.
+    filters = [0, 1].map(() => { const h = ctx.createBiquadFilter(); h.type = 'highpass'; return h; });
+    source.connect(filters[0]).connect(filters[1]).connect(analyser);
+    gate = S.noiseGate();
+    startedAt = heardAt = performance.now();
+    L.silent = false;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
     stream.getAudioTracks()[0].addEventListener('ended', L.stop);
     onsets.reset();
     L.on = true;
     L.onchange();
-    raf = requestAnimationFrame(frame);
+    // Zegar zamiast klatek obrazu: słuchanie nie zwalnia, gdy rysowanie zwalnia.
+    timer = setInterval(frame, 33);
   };
 
   L.stop = function () {
     wanted = false;
     if (!L.on) return;
     L.on = false;
-    cancelAnimationFrame(raf);
+    clearInterval(timer);
     source.disconnect();
     stream.getTracks().forEach(t => t.stop());
     L.onchange();
   };
 
-  function frame(now) {
-    raf = requestAnimationFrame(frame);
-    if (now - lastPitch < 30) return;
-    lastPitch = now;
+  function frame() {
+    const now = performance.now();
     analyser.getFloatTimeDomainData(buf);
     const muted = performance.now() < muteUntil;
     if (muted) onsets.reset();
-    const { level, onset } = onsets(buf, now, L.threshold);
+    for (const h of filters) if (h.frequency.value !== L.range.min * 0.8) h.frequency.value = L.range.min * 0.8;
+    const raw = S.rms(buf, N - 1024);
+    // Przez pierwsze chwile bufor jest pusty, więc nie mierzymy jeszcze szumu.
+    const thr = now - startedAt < 400 ? L.threshold : gate(raw, L.threshold);
+    const { level, onset } = onsets(buf, now, thr);
+    // Zupełna cisza: wyciszony albo niewłaściwy mikrofon.
+    if (raw > 0.00003) heardAt = now;
+    const silent = now - heardAt > 3000;
+    if (silent !== L.silent) { L.silent = silent; L.onchange(); }
     const f = { now, level, muted, onset: onset && !muted, pitch: null, peaks: null };
     if (muted) { L.onframe(f); return; }
-    if (level > L.threshold * 0.6) {
+    if (level > thr * 0.6) {
       const p = S.detectPitch(buf, ctx.sampleRate, L.range);
       if (p) f.pitch = { freq: p.freq, midi: S.freqToMidi(p.freq, L.a4) };
       if (now - lastSpec > 90) {

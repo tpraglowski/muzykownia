@@ -41,8 +41,23 @@
     return step;
   }
 
+  // Próg ciszy dopasowany do mikrofonu: kilka razy powyżej szumu tła.
+  function noiseGate() {
+    let floor = 0;
+    return (level, min) => {
+      floor = !floor ? Math.min(level, 0.002) : level < floor ? floor * 0.7 + level * 0.3 : Math.min(level, floor * 1.008);
+      return Math.max(min, floor * 2.5);
+    };
+  }
+
   // YIN: zwraca { freq, clarity } albo null. Analizuje końcówkę bufora.
-  function detectPitch(buf, sr, range) {
+  function detectPitch(raw, sr, range) {
+    // Średnia krocząca tłumi szum, a nie zmienia wysokości dźwięku.
+    const K = Math.max(1, Math.round(sr / 6000));
+    const buf = new Float32Array(Math.min(raw.length - K, 2 * 2048 + 64)), off = raw.length - buf.length;
+    let acc = 0;
+    for (let i = off - K; i < off; i++) acc += raw[i];
+    for (let i = 0; i < buf.length; i++) { acc += raw[off + i] - raw[off + i - K]; buf[i] = acc / K; }
     const W = Math.min(2048, buf.length >> 1);
     const maxTau = Math.min(W, Math.ceil(sr / range.min) + 2);
     const minTau = Math.max(2, Math.floor(sr / range.max) - 1);
@@ -65,6 +80,19 @@
         while (tau + 1 < maxTau && d[tau + 1] < d[tau]) tau++;
         best = tau;
         break;
+      }
+    }
+    if (best < 0) {
+      // Dźwięk w szumie: bierzemy pierwszy dołek prawie tak głęboki jak najgłębszy.
+      let low = 1;
+      for (let tau = minTau; tau < maxTau; tau++) if (d[tau] < low) low = d[tau];
+      if (low > 0.4) return null;
+      for (let tau = minTau; tau < maxTau; tau++) {
+        if (d[tau] <= low * 1.4 + 0.06) {
+          while (tau + 1 < maxTau && d[tau + 1] < d[tau]) tau++;
+          best = tau;
+          break;
+        }
       }
     }
     if (best < 1) return null;
@@ -186,5 +214,5 @@
     return out;
   }
 
-  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, detectPitch, spectrum, findPeaks, checkChord, noteStrength, renderTone };
+  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, spectrum, findPeaks, checkChord, noteStrength, renderTone };
 })(typeof window !== 'undefined' ? window : globalThis);

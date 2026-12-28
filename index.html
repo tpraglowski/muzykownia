@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body data-inst="gitara">
 <header>
@@ -29,6 +29,9 @@
           <option value="sol">do re mi fa sol la si</option>
         </select>
       </label>
+      <label>Mikrofon
+        <select id="set-mic"><option value="">Domyślny</option></select>
+      </label>
       <label>Czułość mikrofonu
         <input id="set-sens" type="range" min="1" max="10" step="1">
       </label>
@@ -40,9 +43,9 @@
   <p>Dźwięk z mikrofonu jest analizowany tylko w tej przeglądarce. Strona go nie nagrywa i nigdzie nie wysyła.</p>
 </footer>
 <div id="live" class="sr" aria-live="polite"></div>
-<script src="js/sound.js?v=1"></script>
-<script src="js/data.js?v=1"></script>
-<script src="js/listener.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/sound.js?v=2"></script>
+<script src="js/data.js?v=2"></script>
+<script src="js/listener.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

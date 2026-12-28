@@ -9,7 +9,7 @@
   const KEY = 'muzykownia';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* pusty zapis */ }
-  const state = Object.assign({ inst: 'gitara', names: 'pl', sens: 6, a4: 440, stars: {}, tuner: 'gitara', tuning: {} }, saved);
+  const state = Object.assign({ inst: 'gitara', names: 'pl', sens: 6, mic: '', a4: 440, stars: {}, tuner: 'gitara', tuning: {} }, saved);
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* tryb prywatny */ } };
 
   /* ---------- nazwy ---------- */
@@ -63,7 +63,8 @@
       ? `${I.mic}<span>Słucham ${view.listenTo}</span><b class="meter"><i></i></b>`
       : `${I.mic}<span>Włącz mikrofon</span>`;
     document.querySelectorAll('.mic-ask').forEach(el => {
-      el.hidden = L.on;
+      el.hidden = L.on && !L.silent;
+      if (L.on) { el.innerHTML = '<p>Mikrofon jest włączony, ale nic z niego nie słychać. Sprawdź, czy nie jest wyciszony, albo wybierz inny w Ustawieniach na dole strony.</p>'; return; }
       el.innerHTML = `<p>${micError || el.dataset.text}</p><button type="button" class="btn" data-act="mic">${I.mic}${micError ? 'Spróbuj ponownie' : 'Włącz mikrofon'}</button>`;
     });
   }
@@ -76,7 +77,15 @@
       if (p.state === 'granted' && navigator.userActivation && navigator.userActivation.hasBeenActive) startMic();
     } catch (e) { /* przeglądarka nie zna tego pytania */ }
   }
-  L.onchange = () => drawMic();
+  async function drawDevices() {
+    try {
+      const list = await L.devices(), sel = $('#set-mic');
+      sel.replaceChildren(new Option('Domyślny', ''), ...list.filter(d => d.deviceId !== 'default').map((d, i) => new Option(d.label || `Mikrofon ${i + 1}`, d.deviceId)));
+      sel.value = state.mic;
+      if (sel.selectedIndex < 0) sel.value = '';
+    } catch (e) { /* lista niedostępna */ }
+  }
+  L.onchange = () => { drawMic(); if (L.on) drawDevices(); };
   micBtn.addEventListener('click', () => (L.on ? L.stop() : startMic()));
 
   /* ---------- rysunki instrumentów ---------- */
@@ -487,18 +496,22 @@
   });
   L.onframe = f => {
     const m = $('.meter i', micBtn);
-    if (m) m.style.transform = `scaleX(${f.muted ? 0 : Math.min(1, Math.sqrt(f.level) * 2.2)})`;
+    if (m) m.style.transform = `scaleX(${f.muted ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(f.level + 1e-7) + 72) / 60))})`;
     if (view.frame) view.frame(f);
   };
   addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
 
   /* ---------- ustawienia ---------- */
-  const applySet = () => { L.threshold = 0.02 * Math.pow(0.62, state.sens - 3.5); L.a4 = state.a4; };
+  const applySet = () => { L.threshold = 0.0008 * Math.pow(0.62, state.sens - 6); L.a4 = state.a4; L.device = state.mic; };
   $('#set-names').value = state.names;
   $('#set-sens').value = state.sens;
   $('#set-a4').value = state.a4;
   $('#set-names').addEventListener('change', e => { state.names = e.target.value; save(); route(); });
   $('#set-sens').addEventListener('input', e => { state.sens = +e.target.value; save(); applySet(); });
+  $('#set-mic').addEventListener('change', async e => {
+    state.mic = e.target.value; save(); applySet();
+    if (L.on) { L.stop(); await startMic(); }
+  });
   $('#set-a4').addEventListener('change', e => {
     state.a4 = Math.min(450, Math.max(430, Math.round(+e.target.value) || 440));
     e.target.value = state.a4;
