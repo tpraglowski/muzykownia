@@ -147,7 +147,10 @@ if (part.startsWith('5')) {
   // ten sam takt zapisany gęsto i rzadko, słowa między liniami, wysokie progi do pominięcia
   const sys = (hi, w) => ['e', 'B', 'G', 'D', 'A', 'E'].map((n, i) => `${n}|${i === 0 ? hi : '-'.repeat(w)}|${i === 0 ? hi : '-'.repeat(w)}|`).join('\n');
   const mix = D.parseTab(`[Zwrotka]\n${sys('-0--1--3--1--0--1--', 19)}\n   la la la\n \n${sys('-0---1---3---1---0---1---', 25)}\n\n${sys('-15b17-14--', 11)}`, g);
-  check(mix.notes.length === 24 && mix.notes.slice(0, -1).every(x => x[1] === 0.5) && mix.skipped === 1, 'długa tabulatura: ' + JSON.stringify(mix));
+  check(mix.notes.slice(0, 24).every(x => x[1] === 0.5) && mix.lowered === 1 && mix.notes.slice(24).map(x => x[0]).join() === '67,66,67,66', 'długa tabulatura: ' + JSON.stringify(mix));
+  const solo = D.parseTab(sys('-15-24-12-3-', 12), g);
+  check(!solo.error && solo.notes.slice(0, 4).map(x => x[0]).join() === '67,76,64,55' && solo.notes.every(x => D.position('gitara', x[0], x[2]).f <= 12), 'same wysokie progi: ' + JSON.stringify(solo));
+  check(!D.parseTab(sys('-15-24-12-3-', 12), D.INSTRUMENTS.ukulele.strings).error, 'wysokie progi na ukulele');
   const us = D.INSTRUMENTS.ukulele.strings, uk = D.parseTab(tab, us);
   check(uk.converted && uk.notes.length === r.notes.length && uk.notes.every((x, i) => (x[0] - r.notes[i][0]) % 12 === 0 && x[1] === r.notes[i][1] && x[0] >= Math.min(...us) && x[0] <= Math.max(...us) + 12), 'gitara na ukulele: ' + JSON.stringify(uk));
   check(!D.parseTab('A|--0--3--|\nE|---------|\nC|---------|\nG|---------|', us).converted, 'tabulatura na ukulele uznana za gitarową');

@@ -86,7 +86,7 @@
           notes = notes.concat(r.notes); sel = notes.length - 1; dirty = true;
           $('#tab').value = '';
           $('#tabbox').open = false;
-          say(`Wczytano ${r.notes.length} dźwięków. ${r.converted ? 'To tabulatura na gitarę, więc strona przerobiła ją na ukulele. ' : ''}${r.skipped ? `Pominięte fragmenty z progami powyżej 12: ${r.skipped}. ` : ''}Posłuchaj i popraw długości nut`, 'good');
+          say(`Wczytano ${r.notes.length} dźwięków. ${r.converted ? 'To tabulatura na gitarę, więc strona przerobiła ją na ukulele. ' : ''}${r.lowered ? 'Fragmenty z progami powyżej 12 są o oktawę niżej. ' : ''}Posłuchaj i popraw długości nut`, 'good');
           draw();
         },
         save: () => {

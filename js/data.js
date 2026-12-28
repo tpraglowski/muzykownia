@@ -175,12 +175,13 @@
     if (!groups.length) return { error: 'Nie widzę tu tabulatury. Potrzebne są linijki z kreskami i cyframi' };
     if (groups.some(g => g.length % N)) return { error: `Każdy fragment musi mieć ${N === 4 ? '4 linijki' : `${N} linijek`}, po jednej na strunę` };
     const ev = new Map(), bars = [];
-    let base = 0, skipped = 0;
+    let base = 0, lowered = 0;
     for (const g of groups) for (let q = 0; q < g.length; q += N) {
       // Podciągnięcie (b, r) to ta sama nuta, a nie nowa.
       const rows = g.slice(q, q + N).map(r => r.replace(/[br]\d+/g, x => '-'.repeat(x.length)));
-      // Fragmentów powyżej 12. progu strona nie pokaże na gryfie, więc je omijamy.
-      if (rows.some(r => (r.match(/\d+/g) || []).some(x => +x > 12 && +x <= 24))) { skipped++; continue; }
+      // Gryf na stronie kończy się na 12. progu, więc wyższy fragment w całości schodzi o oktawę.
+      const high = rows.some(r => (r.match(/\d+/g) || []).some(x => +x > 12 && +x <= 24)), low = Math.min(...strings);
+      if (high) lowered++;
       const width = Math.max(...rows.map(r => r.length)), shift = [];
       let from = 0;
       for (let c = 0, n = 0; c <= width; c++) {
@@ -194,14 +195,13 @@
           const parts = +m[0] > 24 ? [...m[0]] : [m[0]];
           parts.forEach((p, j) => {
             const at = base + shift[m.index + j], s = N - 1 - i, n = strings[s] + +p, was = ev.get(at);
-            if (!was || n > was.n) ev.set(at, { n, s, f: +p });
+            if (!was || n > (was.top || was.n)) ev.set(at, high && n - 12 >= low ? { n: n - 12, s: null, top: n } : { n, s });
           });
         }
       });
       base += shift[width];
     }
     const list = [...ev.entries()].sort((a, b) => a[0] - b[0]);
-    if (!list.length && skipped) return { error: 'Strona rozumie progi od 0 do 12, a tu są wyższe' };
     if (!list.length) return { error: 'W tej tabulaturze nie ma żadnych cyfr' };
     // Najczęstszy odstęp uznajemy za ósemkę.
     const common = v => { const c = {}; v.forEach(g => { c[g] = (c[g] || 0) + 1; }); return Object.entries(c).sort((x, y) => y[1] - x[1] || x[0] - y[0])[0] || [1, 0]; };
@@ -226,7 +226,7 @@
     }
     const gaps = diffs(pos);
     const near = v => DUR.reduce((b, d) => (Math.abs(Math.log(d / v)) < Math.abs(Math.log(b / v)) ? d : b));
-    return { notes: list.map(([, e], i) => [e.n, i < gaps.length ? near(gaps[i]) : 1, e.s]), skipped };
+    return { notes: list.map(([, e], i) => [e.n, i < gaps.length ? near(gaps[i]) : 1, e.s]), lowered };
   }
 
   // Krótkie fragmenty do ćwiczenia rytmu: [od, do). Każdy układ długości tylko raz.

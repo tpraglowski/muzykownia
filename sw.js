@@ -7,7 +7,8 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const r = await fetch(e.request);
+      // Sama strona zawsze sprawdza na serwerze, czy jest nowsza wersja.
+      const r = await (e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request));
       if (r.ok) e.waitUntil(cache.put(e.request, r.clone()));
       return r;
     } catch (err) {
