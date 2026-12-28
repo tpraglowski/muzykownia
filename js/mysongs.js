@@ -16,7 +16,7 @@
         <div class="fields"><label>Tytuł <input id="title" type="text" maxlength="60" autocomplete="off" placeholder="Moja piosenka"></label>
         <label>Tempo (uderzenia na minutę) <input id="bpm" type="number" min="40" max="200" step="1"></label></div>
         ${strings ? `<details id="tabbox"><summary>Wklej tabulaturę</summary>
-          <p>Wklej ${strings.length} linijek z cyframi i kreskami, najcieńsza struna na górze. Możesz wkleić cały tekst, razem ze słowami i nagłówkami. Strona odczyta progi, a długość nut zgadnie z odstępów. Jeśli kilka strun brzmi naraz, zostanie najwyższy dźwięk.</p>
+          <p>Wklej linijki z cyframi i kreskami (${strings.length === 4 ? '4 na ukulele albo 6 na gitarę, strona sama je przerobi' : '6 na fragment'}), najcieńsza struna na górze. Możesz wkleić cały tekst, razem ze słowami i nagłówkami. Strona odczyta progi, a długość nut zgadnie z odstępów. Jeśli kilka strun brzmi naraz, zostanie najwyższy dźwięk.</p>
           <textarea id="tab" rows="7" spellcheck="false" wrap="off" aria-label="Tabulatura" placeholder="e|-----0---|\nB|---1---1-|"></textarea>
           <button type="button" class="btn ghost" data-act="tab">Wczytaj tabulaturę</button></details>` : ''}
         <h2>Nuty</h2>
@@ -86,7 +86,7 @@
           notes = notes.concat(r.notes); sel = notes.length - 1; dirty = true;
           $('#tab').value = '';
           $('#tabbox').open = false;
-          say(`Wczytano ${r.notes.length} dźwięków. ${r.skipped ? `Pominięte fragmenty z progami powyżej 12: ${r.skipped}. ` : ''}Posłuchaj i popraw długości nut`, 'good');
+          say(`Wczytano ${r.notes.length} dźwięków. ${r.converted ? 'To tabulatura na gitarę, więc strona przerobiła ją na ukulele. ' : ''}${r.skipped ? `Pominięte fragmenty z progami powyżej 12: ${r.skipped}. ` : ''}Posłuchaj i popraw długości nut`, 'good');
           draw();
         },
         save: () => {

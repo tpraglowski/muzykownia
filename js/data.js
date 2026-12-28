@@ -149,7 +149,19 @@
 
   // Czyta tabulaturę tekstową (najcieńsza struna na górze) → { notes: [[dźwięk, długość, struna]] } albo { error }
   const DUR = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+  // Gitarową tabulaturę na ukulele przenosi w całości (bez zmiany albo o oktawę), a dźwięki spoza skali o kolejną oktawę.
+  function toUkulele(notes, strings) {
+    const lo = Math.min(...strings), hi = Math.max(...strings) + 12;
+    const out = k => notes.filter(([n]) => n + k < lo || n + k > hi).length;
+    const k = out(12) <= out(0) ? 12 : 0;
+    return notes.map(([n, d]) => { let m = n + k; while (m < lo) m += 12; while (m > hi) m -= 12; return [m, d, null]; });
+  }
   function parseTab(text, strings) {
+    // Struny H/B i D są tylko na gitarze.
+    if (strings.length === 4 && /^\s*[BHD]\s*[|:]/mi.test(text)) {
+      const r = parseTab(text, INSTRUMENTS.gitara.strings);
+      return r.error ? r : { ...r, notes: toUkulele(r.notes, strings), converted: true };
+    }
     const N = strings.length, groups = [];
     let run = [];
     const flush = () => { if (run.length) groups.push(run); run = []; };
@@ -161,7 +173,7 @@
     }
     flush();
     if (!groups.length) return { error: 'Nie widzę tu tabulatury. Potrzebne są linijki z kreskami i cyframi' };
-    if (groups.some(g => g.length % N)) return { error: `Każdy fragment musi mieć ${N} linijek, po jednej na strunę` };
+    if (groups.some(g => g.length % N)) return { error: `Każdy fragment musi mieć ${N === 4 ? '4 linijki' : `${N} linijek`}, po jednej na strunę` };
     const ev = new Map(), bars = [];
     let base = 0, skipped = 0;
     for (const g of groups) for (let q = 0; q < g.length; q += N) {

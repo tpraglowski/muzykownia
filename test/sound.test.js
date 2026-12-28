@@ -148,6 +148,9 @@ if (part.startsWith('5')) {
   const sys = (hi, w) => ['e', 'B', 'G', 'D', 'A', 'E'].map((n, i) => `${n}|${i === 0 ? hi : '-'.repeat(w)}|${i === 0 ? hi : '-'.repeat(w)}|`).join('\n');
   const mix = D.parseTab(`[Zwrotka]\n${sys('-0--1--3--1--0--1--', 19)}\n   la la la\n \n${sys('-0---1---3---1---0---1---', 25)}\n\n${sys('-15b17-14--', 11)}`, g);
   check(mix.notes.length === 24 && mix.notes.slice(0, -1).every(x => x[1] === 0.5) && mix.skipped === 1, 'długa tabulatura: ' + JSON.stringify(mix));
+  const us = D.INSTRUMENTS.ukulele.strings, uk = D.parseTab(tab, us);
+  check(uk.converted && uk.notes.length === r.notes.length && uk.notes.every((x, i) => (x[0] - r.notes[i][0]) % 12 === 0 && x[1] === r.notes[i][1] && x[0] >= Math.min(...us) && x[0] <= Math.max(...us) + 12), 'gitara na ukulele: ' + JSON.stringify(uk));
+  check(!D.parseTab('A|--0--3--|\nE|---------|\nC|---------|\nG|---------|', us).converted, 'tabulatura na ukulele uznana za gitarową');
   const bal = D.findSong('ballada', 'gitara'); let sum = 0;
   bal.notes.forEach(x => { sum += x.d; });
   check(sum === 19 * 3 + 1.5 && !D.findSong('ballada', 'ukulele'), 'ballada: długość ' + sum);
