@@ -240,6 +240,12 @@
     return m >= max * 0.45 ? m : 0;
   }
 
+  // Tylko to, co przybyło od ostatniego uderzenia: starsze struny mogą dalej brzmieć.
+  function risen(before, after) {
+    if (!before.length) return after;
+    return after.map(p => ({ midi: p.midi, mag: p.mag - peakNear(before, p.midi, 0.4) })).filter(p => p.mag > 0);
+  }
+
   // Przykładowy dźwięk instrumentu jako próbki.
   function renderTone(inst, freq, sr, dur) {
     const n = Math.floor(sr * dur), out = new Float32Array(n);
@@ -261,5 +267,5 @@
     return out;
   }
 
-  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, rateRhythm, spectrum, findPeaks, checkChord, PARAMS, noteStrength, renderTone };
+  root.Sound = { midiToFreq, freqToMidi, RANGES, rms, onsetDetector, noiseGate, detectPitch, rateRhythm, spectrum, findPeaks, checkChord, PARAMS, noteStrength, risen, renderTone };
 })(typeof window !== 'undefined' ? window : globalThis);

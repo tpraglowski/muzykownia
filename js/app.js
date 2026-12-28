@@ -230,15 +230,16 @@
   // Ocenia klatki z mikrofonu: { ok } | { wrong: midi } | { chord: wynik } | null
   function makeJudge(inst) {
     const piano = inst === 'pianino';
-    let onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, recent = [], prev = null, votes = [], tried = null;
+    let onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, recent = [], prev = null, votes = [], tried = null, seen = [], seenAt = 0, before = [], doneAt = 0;
     const names = Object.keys(CHORDS[inst]), voicings = names.map(c => chordMidis(inst, c));
     const reset = () => { same = wrong = strong = 0; votes = []; tried = null; };
     return {
       reset,
-      done(v) { recent = [v, ...recent].slice(0, 3); used = judged = onset; reset(); },
+      done(v) { recent = [v, ...recent].slice(0, 3); used = judged = onset; before = seen; doneAt = seenAt; reset(); },
       feed(f, s) {
         if (f.muted) { reset(); return null; }
-        if (f.onset) { onset++; onsetAt = f.now; reset(); }
+        if (f.onset) { onset++; onsetAt = f.now; before = f.now - seenAt < 400 ? seen : []; reset(); }
+        if (f.peaks) { seen = f.peaks; seenAt = f.now; }
         if (s !== prev) { prev = s; reset(); }
         if (!s) return null;
         const fresh = onset !== used;
@@ -258,10 +259,11 @@
           if (fresh && tried && f.now - onsetAt > 900 && judged !== onset) { judged = onset; return { chord: tried, heard: names[tried.better] }; }
           return null;
         }
-        if (f.peaks && fresh && f.now - onsetAt > 120) {
-          strong = S.noteStrength(f.peaks, s.n) > 0 ? strong + 1 : 0;
-          // Druga metoda: poprzednia struna jeszcze brzmi i zagłusza pomiar wysokości.
-          if (strong >= 3) return { ok: true };
+        // Szybkie szarpnięcie przy głośnych strunach może nie dać skoku głośności: wystarczy, że przybył nowy dźwięk.
+        if (f.peaks && (fresh ? f.now - onsetAt > 120 : !recent.includes(s.n) && f.now - doneAt > 120)) {
+          strong = S.noteStrength(S.risen(before, f.peaks), s.n) > 0 ? strong + 1 : 0;
+          // Druga metoda: inne struny jeszcze brzmią i zagłuszają pomiar wysokości.
+          if (strong >= 2) return { ok: true };
         }
         if (!f.pitch) return null;
         const m = Math.round(f.pitch.midi);
@@ -356,7 +358,7 @@
         <ol class="list">${ownSongs(inst).map(s => row(s, `${s.notes.length} dźwięków`)).join('')}
           <li><a class="add" href="#/${inst}/edytor">${I.plus}<span><strong>Dodaj piosenkę</strong><small>${inst === 'pianino' ? 'Klikaj klawisze i ułóż melodię.' : 'Klikaj w gryf albo wklej tabulaturę.'}</small></span></a></li></ol>
         <h2 class="sec">Gotowe piosenki</h2>
-        <ol class="list">${SONGS.map(s => row(s, `${lv[s.level]}, ${s.notes.length} dźwięków`)).join('')}</ol>`;
+        <ol class="list">${SONGS.filter(s => !s.inst || s.inst === inst).map(s => row(s, `${lv[s.level]}, ${s.notes.length} dźwięków${s.about ? `, ${s.about}` : ''}`)).join('')}</ol>`;
     },
     piosenka(inst, id) {
       const s = findSong(id, inst);

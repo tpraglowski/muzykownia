@@ -3,7 +3,7 @@ const part = process.argv[2];
 if (!part) {
   const { spawn } = require('child_process');
   let code = 0;
-  for (const p of ['1', '2', '3gitara', '3ukulele', '3pianino', '4', '5', '6', '7gitara', '7ukulele', '7pianino'])
+  for (const p of ['1', '2', '3gitara', '3ukulele', '3pianino', '4', '5', '6', '8', '7gitara', '7ukulele', '7pianino'])
     spawn(process.execPath, [__filename, p], { stdio: 'inherit', timeout: 60000 }).on('exit', c => { if (c !== 0) process.exitCode = code = 1; });
   return;
 }
@@ -90,10 +90,32 @@ for (const [p, a] of [[52, 64], [40, 59], [40, 64], [45, 64], [57, 55]])
   check(!S.noteStrength(S.findPeaks(S.spectrum(at(mix('gitara', [[p, 0, .3]]), .6)), sr), a), `gitara: ${p} uznane za ${a}`);
 }
 
+// 8. granie palcami: struny brzmią razem
+if (part.startsWith('8')) {
+  const st = D.songSteps(D.findSong('ballada', 'gitara'), 'gitara'), all = [...new Set(st.map(s => s.n))], gap = 0.4, tones = {};
+  all.forEach(m => { tones[m] = S.renderTone('gitara', S.midiToFreq(m), sr, 2); });
+  let ok = 0, fa = 0, fn = 0;
+  st.forEach((s, i) => {
+    const b = new Float32Array(Math.floor(sr * 3)), T = 2.4;
+    for (let j = Math.max(0, i - 5); j <= i; j++) {
+      const str = D.position('gitara', st[j].n).s, from = Math.floor((T - (i - j) * gap) * sr), g = 0.12 + 0.1 * rnd();
+      let end = Infinity; // ta sama struna szarpnięta później ucisza poprzedni dźwięk
+      for (let q = j + 1; q <= i; q++) if (D.position('gitara', st[q].n).s === str) { end = (q - j) * gap * sr; break; }
+      const t = tones[st[j].n];
+      for (let n = 0; n < t.length && from + n < b.length; n++) b[from + n] += g * t[n] * (n < end ? 1 : Math.exp((end - n) / (0.012 * sr)));
+    }
+    for (let n = 0; n < b.length; n++) b[n] += (rnd() - 0.5) * 0.002;
+    const pk = t => S.findPeaks(S.spectrum(at(b, t)), sr), d = S.risen(pk(T - 0.03), pk(T + 0.25));
+    for (const m of all) { const y = S.noteStrength(d, m) > 0; if (m === s.n) { ok += y; if (!y) console.log('  zgubione', i, m); } else { fn++; if (y) { fa++; } } }
+  });
+  console.log(`palcami: złapane ${ok}/${st.length}, pomylone ${fa}/${fn}`);
+  check(ok / st.length > 0.93 && fa / fn < 0.02, 'granie palcami');
+}
+
 // 5. treść: wszystko da się zagrać, sylaby pasują do nut
 if (part.startsWith('5')) {
 for (const inst in D.INSTRUMENTS) {
-  const all = [...D.LESSONS[inst], ...D.SONGS.map(s => ({ id: s.id, steps: D.songSteps(s, inst) }))];
+  const all = [...D.LESSONS[inst], ...D.SONGS.filter(s => !s.inst || s.inst === inst).map(s => ({ id: s.id, steps: D.songSteps(s, inst) }))];
   for (const l of all) for (const st of l.steps) {
     if (st.c) { check(D.CHORDS[inst][st.c], `${l.id}: brak ${st.c}`); continue; }
     const f = S.midiToFreq(st.n); check(f > S.RANGES[inst].min && f < S.RANGES[inst].max, `${l.id}: ${st.n} poza zakresem`);
@@ -122,6 +144,9 @@ if (part.startsWith('5')) {
   const g = D.INSTRUMENTS.gitara.strings, tab = 'Zwrotka:\ne|-----0---|---3-----| x2\nB|---1---1-|---------|\nG|-0-------|-2-------|\nD|---------|---------|\nA|---------|-------10|\nE|---------|---------|\n\ne|---------|\nB|---------|\nG|---------|\nD|---------|\nA|---------|\nE|-3-----0-|';
   const r = D.parseTab(tab, g);
   check(JSON.stringify(r.notes) === JSON.stringify([[55, .5, 3], [60, .5, 4], [64, .5, 5], [60, .75, 4], [57, .5, 3], [67, 1, 5], [55, .75, 1], [43, 1.5, 0], [40, 1, 0]]), 'tabulatura: ' + JSON.stringify(r));
+  const bal = D.findSong('ballada', 'gitara'); let sum = 0;
+  bal.notes.forEach(x => { sum += x.d; });
+  check(sum === 19 * 3 + 1.5 && !D.findSong('ballada', 'ukulele'), 'ballada: długość ' + sum);
   check(D.parseTab('ala ma kota', g).error && D.parseTab('e|--0--|\nB|--0--|', g).error && D.parseTab('', g).error, 'zła tabulatura przyjęta');
   const own = D.ownSong({ id: 'x', inst: 'gitara', title: '<img src=x onerror=1>', bpm: 90, notes: r.notes });
   check(!own.title.includes('<') && D.songSteps(own, 'gitara')[0].s === 3 && D.phrases(own).length > 0, 'własna piosenka');

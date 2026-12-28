@@ -108,6 +108,13 @@
   const JB = 'E4 E4 E4:2 | E4 E4 E4:2 | E4 G4 C4:1.5 D4:.5 | E4:4 | F4 F4 F4:1.5 F4:.5 | F4 E4 E4 E4:.5 E4:.5 | ';
   const TW = 'G4 G4 F4 F4 E4 E4 D4:2 | ', TW1 = 'C4 C4 G4 G4 A4 A4 G4:2 | F4 F4 E4 E4 D4 D4 C4:2 | ';
   const ODE = 'E4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | ';
+  // Własna kompozycja napisana dla Muzykowni: e-moll, 6/8, palcami po pojedynczych strunach.
+  const e = x => x.trim().split('|').map(b => { const t = b.trim().split(' '); return t.map((q, i) => (q.includes(':') || (i === 3 && t.length === 5) ? q : `${q}:.5`)).join(' '); }).join(' | ');
+  const BALLAD = e(`E3 B4 G4 F#5 E5 | C4 G4 C5 E5 D5 | G3 D4 B4 D5 B4 | D4 A4 D5 A4:1.5
+    | A3 A4 C5 E5 C5 | E3 G4 B4 G5 E5 | B3 A4 B4 F#5 B4 | E3 B4 G4 E5:1.5
+    | C4 E4 G4 C5 D5 | D4 A4 D5 F#5 E5 | G3 B4 D5 G5 F#5 | E3 G4 B4 E5:1.5
+    | A3 E4 A4 C5 B4 | C4 G4 C5 E5 D5 | B3 F#4 A4 B4:1.5
+    | E3 B4 G4 F#5 E5 | A3 C5 E5 D5 C5 | B3 A4 F#4 B4:1.5 | E3 G4 B4 E5:3`);
   const SONGS = [
     song('mary', 'Mary miała owieczkę', 1, 110, 'E4 D4 C4 D4 | E4 E4 E4:2 | D4 D4 D4:2 | E4 G4 G4:2 | E4 D4 C4 D4 | E4 E4 E4 E4 | D4 D4 E4 D4 | C4:4'),
     song('kotek', 'Wlazł kotek na płotek', 1, 84, 'G4 E4:.5 E4:.5 F4 D4:.5 D4:.5 C4:.5 E4:.5 G4 | G4 E4:.5 E4:.5 F4 D4:.5 D4:.5 C4:.5 E4:.5 C4',
@@ -119,7 +126,8 @@
     song('jingle', 'Jingle Bells', 2, 140, JB + 'E4 D4 D4 E4 | D4:2 G4:2 | ' + JB + 'G4 G4 F4 D4 | C4:4',
       'Jin- gle bells, jin- gle bells, jin- gle all the way, oh, what fun it is to ride in a one- horse o- pen sleigh, hey! Jin- gle bells, jin- gle bells, jin- gle all the way, oh, what fun it is to ride in a one- horse o- pen sleigh!'),
     song('urodziny', 'Happy Birthday', 2, 100, 'C4:.75 C4:.25 D4 C4 F4 E4:2 | C4:.75 C4:.25 D4 C4 G4 F4:2 | C4:.75 C4:.25 C5 A4 F4 E4 D4 | Bb4:.75 Bb4:.25 A4 F4 G4 F4:2'),
-    song('cicha', 'Cicha noc', 3, 96, 'G4:1.5 A4:.5 G4 E4:3 | G4:1.5 A4:.5 G4 E4:3 | D5:2 D5 B4:3 | C5:2 C5 G4:3 | A4:2 A4 C5:1.5 B4:.5 A4 | G4:1.5 A4:.5 G4 E4:3 | A4:2 A4 C5:1.5 B4:.5 A4 | G4:1.5 A4:.5 G4 E4:3 | D5:2 D5 F5:1.5 D5:.5 B4 | C5:3 E5:3 | C5 G4 E4 G4:1.5 F4:.5 D4 | C4:3')
+    song('cicha', 'Cicha noc', 3, 96, 'G4:1.5 A4:.5 G4 E4:3 | G4:1.5 A4:.5 G4 E4:3 | D5:2 D5 B4:3 | C5:2 C5 G4:3 | A4:2 A4 C5:1.5 B4:.5 A4 | G4:1.5 A4:.5 G4 E4:3 | A4:2 A4 C5:1.5 B4:.5 A4 | G4:1.5 A4:.5 G4 E4:3 | D5:2 D5 F5:1.5 D5:.5 B4 | C5:3 E5:3 | C5 G4 E4 G4:1.5 F4:.5 D4 | C4:3'),
+    { ...song('ballada', 'Zimowy wieczór (ballada)', 2, 76, BALLAD), inst: 'gitara', about: 'grana palcami' }
   ];
   function songSteps(s, inst) {
     if (s.own) return s.notes;
@@ -136,7 +144,7 @@
   }
   let own = [];
   const setOwn = list => { own = list.filter(r => !r.del).map(ownSong); };
-  const findSong = (id, inst) => SONGS.find(s => s.id === id) || own.find(s => s.id === id && s.inst === inst);
+  const findSong = (id, inst) => SONGS.find(s => s.id === id && (!s.inst || s.inst === inst)) || own.find(s => s.id === id && s.inst === inst);
   const ownSongs = inst => own.filter(s => s.inst === inst);
 
   // Czyta tabulaturę tekstową (najcieńsza struna na górze) → { notes: [[dźwięk, długość, struna]] } albo { error }
