@@ -130,9 +130,56 @@ input[type="range"] { accent-color: var(--ink); min-height: 44px; width: 200px; 
   .list strong { font-size: 18px; } .stars { font-size: 14px; }
   .stage { padding: 16px; } .strip { margin: -16px -16px 14px; }
   .bigline { gap: 16px; min-height: 110px; } .big { font-size: 68px; }
-  .pegs { gap: 5px; } .pegs button { padding: 10px 0; border-radius: 10px; } .pegs b { font-size: 21px; } .pegs small { font-size: 11px; } .pegs i { position: static; display: block; visibility: hidden; height: 20px; } .pegs .tuned i { visibility: visible; }
+  .pegs { gap: 5px; } .pegs button { padding: 10px 0; border-radius: 10px; } .pegs b { font-size: 21px; } .pegs small { font-size: 10.5px; white-space: nowrap; letter-spacing: -.03em; } .pegs i { position: static; display: block; visibility: hidden; height: 20px; } .pegs .tuned i { visibility: visible; }
   #mic { font-size: 15px; padding: 0 12px; gap: 6px; } .meter { width: 26px; } .brand { font-size: 20px; }
   .chords { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 #set-mic { max-width: 260px; }
+#install { margin-bottom: 8px; font-weight: 600; }
+.hit, .key, .btn, .round, .tab, .pegs button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+
+/* ---------- telefon w pionie: zakładki na dole, pod kciukiem ---------- */
+@media (max-width: 600px) {
+  body { padding-bottom: calc(66px + env(safe-area-inset-bottom)); font-size: 16px; }
+  body > header { padding-top: env(safe-area-inset-top); }
+  body > header .brand, #mic { margin: 7px 0; }
+  #tabs { position: fixed; z-index: 5; inset: auto 0 0; gap: 0; background: var(--ink); padding: 0 6px env(safe-area-inset-bottom); }
+  .tab { border-radius: 0 0 12px 12px; padding: 9px 2px 8px; font-size: 14px; gap: 3px; margin-bottom: 4px; }
+  .tab svg { width: 40px; height: 18px; }
+  main { padding: 18px 12px 24px; }
+  .top { gap: 8px 16px; margin-bottom: 14px; }
+  .top.ex { gap: 12px; flex-wrap: nowrap; } .top.ex h1 { font-size: 24px; }
+  .sub { width: 100%; flex-wrap: nowrap; justify-content: space-between; gap: 0; } .sub > * { font-size: 14.5px; padding: 11px 9px; white-space: nowrap; }
+  .sub:has(button) { justify-content: flex-start; gap: 6px; } .sub button { font-size: 16px; padding-inline: 16px; }
+  .list .next a > span { flex-basis: 70%; }
+  .top.ex ~ .mic-ask .btn { display: none; } .top.ex ~ .mic-ask { font-size: 14px; line-height: 1.35; }
+  .lead { font-size: 16px; line-height: 1.4; margin-bottom: 14px; }
+  .mic-ask { padding: 10px 0; margin-bottom: 14px; } .mic-ask .btn { width: 100%; }
+  .board { min-width: 0; }
+  .board .dot circle { r: 20px; } .board .dot text { font-size: 21px; } .board .sname, .board .fnum { font-size: 22px; }
+  .stage { padding: 14px; } .strip { margin: -14px -14px 10px; } .strip > div { padding: 10px 14px; }
+  .bigline { min-height: 92px; margin-bottom: 8px; } .say { font-size: 18px; } .heard { min-height: 3em; }
+  .stage > .tools:has([data-act="demo"]) { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 8px; margin-top: 14px; white-space: nowrap; }
+  .stage > .tools:has([data-act="demo"]) .btn { flex-direction: column; gap: 2px; padding: 8px 2px; font-size: 14px; border-radius: 14px; }
+  .scale text { font-size: 30px; }
+  .settings label, .settings select, .settings input { width: 100%; max-width: none; }
+}
+@media (max-width: 374px) { .sub > * { font-size: 13.5px; padding: 11px 6px; } }
+
+/* ---------- telefon w poziomie: wszystko niższe ---------- */
+@media (max-height: 500px) and (min-width: 601px) {
+  body > header { flex-wrap: nowrap; padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); }
+  body > header .brand { display: none; }
+  #tabs { order: 0; width: auto; flex: 1; padding: 0; }
+  .tab { padding: 9px 4px; min-width: 0; flex: 1; } .tab svg { display: none; }
+  #mic { margin: 4px 0; min-height: 40px; }
+  main { padding: 10px max(14px, env(safe-area-inset-right)) 16px max(14px, env(safe-area-inset-left)); }
+  .top { margin-bottom: 8px; } .top h1, .top.ex h1 { font-size: 24px; }
+  .top.ex ~ .lead, .top.ex ~ .mic-ask .btn { display: none; } .top.ex ~ .mic-ask { padding: 4px 0; margin-bottom: 8px; font-size: 14px; }
+  .stage { padding: 10px 16px; } .strip { margin: -10px -16px 6px; } .strip > div { padding: 6px 16px; } .tok { min-height: 40px; }
+  .bigline { min-height: 0; margin-bottom: 4px; } .big { font-size: 48px; } .say { font-size: 17px; }
+  .stage .board, .stage .keys { max-height: 44vh; min-width: 0 !important; }
+  .tools { margin-top: 8px; }
+}
+@media (max-width: 400px) { .who { display: none; } }

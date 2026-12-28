@@ -60,7 +60,7 @@
     micBtn.classList.toggle('on', L.on);
     micBtn.setAttribute('aria-pressed', L.on);
     micBtn.innerHTML = L.on
-      ? `${I.mic}<span>Słucham ${view.listenTo}</span><b class="meter"><i></i></b>`
+      ? `${I.mic}<span>Słucham <span class="who">${view.listenTo}</span></span><b class="meter"><i></i></b>`
       : `${I.mic}<span>Włącz mikrofon</span>`;
     document.querySelectorAll('.mic-ask').forEach(el => {
       el.hidden = L.on && !L.silent;
@@ -85,14 +85,34 @@
       if (sel.selectedIndex < 0) sel.value = '';
     } catch (e) { /* lista niedostępna */ }
   }
-  L.onchange = () => { drawMic(); if (L.on) drawDevices(); };
+  let lock = null;
+  // Ekran nie gaśnie, gdy strona słucha.
+  async function keepAwake() {
+    try {
+      if (L.on && !lock && navigator.wakeLock) {
+        const w = await navigator.wakeLock.request('screen');
+        if (!L.on) { w.release(); return; }
+        lock = w;
+        w.addEventListener('release', () => { if (lock === w) lock = null; });
+      } else if (!L.on && lock) { lock.release(); lock = null; }
+    } catch (e) { /* telefon oszczędza baterię */ }
+  }
+  L.onchange = () => { drawMic(); keepAwake(); if (L.on) drawDevices(); };
+  // Na telefonie wyjście ze strony wyłącza mikrofon, a powrót włącza go znowu.
+  let resume = false;
+  document.addEventListener('visibilitychange', () => {
+    if (!matchMedia('(pointer: coarse)').matches) return;
+    if (document.hidden) { resume = L.on; L.stop(); } else if (resume) { resume = false; startMic(); }
+  });
   micBtn.addEventListener('click', () => (L.on ? L.stop() : startMic()));
 
   /* ---------- rysunki instrumentów ---------- */
+  const phone = matchMedia('(max-width: 600px)');
+  phone.addEventListener('change', () => { if (view.redraw) view.redraw(); });
   // dots: [{ s, f, t, cls }], mute: [struny]
-  function fretboard(inst, { dots = [], mute = [], frets = 5, W = 900 }) {
+  function fretboard(inst, { dots = [], mute = [], frets = 5, W = phone.matches ? Math.max(500, 96 + frets * 78) : 900 }) {
     const st = INSTRUMENTS[inst].strings, n = st.length;
-    const x0 = 96, gap = n === 4 ? 46 : 38, top = 26, fw = (W - x0 - 14) / frets, H = top * 2 + gap * (n - 1) + 26;
+    const x0 = 96, gap = (n === 4 ? 46 : 38) + (phone.matches && W <= 760 ? 8 : 0), top = 26, fw = (W - x0 - 14) / frets, H = top * 2 + gap * (n - 1) + 26;
     const y = s => top + (n - 1 - s) * gap, x = f => (f === 0 ? x0 - 26 : x0 + (f - 0.5) * fw);
     const bottom = top + gap * (n - 1);
     let o = `<rect class="wood" x="${x0}" y="${top - 16}" width="${W - x0 - 14}" height="${bottom - top + 32}" rx="4"/>`;
@@ -126,10 +146,12 @@
         wx += 52;
       }
     }
-    return `<div class="scroll"><svg class="keys" style="min-width:${Math.min(wx, 14 * 40)}px" viewBox="0 0 ${wx} 202" role="img" aria-label="Klawiatura pianina">${w}${b}</svg></div>`;
+    return `<div class="scroll"><svg class="keys" style="min-width:${wx / 52 * 37}px" viewBox="0 0 ${wx} 202" role="img" aria-label="Klawiatura pianina">${w}${b}</svg></div>`;
   }
   const keyRange = midis => {
     const lo = Math.floor(Math.min(...midis) / 12) * 12;
+    // Na telefonie tylko potrzebne klawisze, żeby były duże i mieściły się na ekranie.
+    if (phone.matches) return { from: lo, to: Math.max(lo + 12, ...midis.map(m => ([1, 3, 6, 8, 10].includes(m % 12) ? m + 1 : m))) };
     return { from: lo, to: Math.max(lo + 23, Math.floor(Math.max(...midis) / 12) * 12 + 11) };
   };
   function chordDots(inst, c) {
@@ -139,15 +161,18 @@
   }
   const chordMute = (inst, c) => [...(CHORDS[inst][c].frets || '')].flatMap((f, s) => (f === 'x' ? [s] : []));
   const drawChord = (inst, c) => (inst === 'pianino'
-    ? keyboard({ on: chordDots(inst, c), from: 60, to: 83 })
+    ? keyboard({ on: chordDots(inst, c), ...(phone.matches ? keyRange(chordMidis(inst, c)) : { from: 60, to: 83 }) })
     : fretboard(inst, { dots: chordDots(inst, c), mute: chordMute(inst, c), frets: 4, W: 500 }));
 
   // Kliknięcie gryfu albo klawisza gra dźwięk (i liczy się w ćwiczeniu).
-  main.addEventListener('pointerdown', e => {
+  // Palcem dopiero po puszczeniu, żeby przewijanie nie grało dźwięków.
+  const press = e => {
     const h = e.target.closest('[data-m]');
-    if (!h || !view.press) return;
-    view.press(+h.dataset.m);
-  });
+    if (h && view.press) view.press(+h.dataset.m);
+  };
+  let touch = false;
+  main.addEventListener('pointerdown', e => { touch = e.pointerType === 'touch'; if (!touch) press(e); });
+  main.addEventListener('click', e => { if (touch) press(e); });
 
   /* ---------- widoki ---------- */
   let view = { listenTo: '' };
@@ -203,6 +228,7 @@
         $('#fhist').innerHTML = hist.map(h => `<span>${h}</span>`).join('');
       };
       show(null);
+      view.redraw = () => show(cur);
       view.press = m => { L.play(inst, [m]); note(m); $('#fchord').textContent = 'Pojedynczy dźwięk'; $('#fcents').textContent = ''; };
       view.frame = f => {
         if (f.muted) return;
@@ -244,7 +270,8 @@
     if (!ex) { location.hash = `#/${inst}`; return; }
     const steps = ex.steps, piano = inst === 'pianino';
     const notes = steps.filter(s => s.n != null).map(s => s.n);
-    const range = piano ? keyRange(steps.flatMap(s => (s.c ? chordMidis(inst, s.c) : [s.n]))) : null;
+    const all = piano ? steps.flatMap(s => (s.c ? chordMidis(inst, s.c) : [s.n])) : [];
+    let range = piano ? keyRange(all) : null;
     const pos = s => position(inst, s.n, s.s);
     const frets = piano ? 0 : Math.max(5, ...steps.filter(s => s.n != null).map(s => pos(s).f));
     let i = 0, mistakes = 0, onset = 0, used = 0, onsetAt = 0, judged = 0, same = 0, wrong = 0, wrongM = null, strong = 0, missedAt = -1, demo = 0, done = false, recent = [];
@@ -326,6 +353,7 @@
     demoBtn();
     draw();
     say(L.on ? 'Słucham. Graj, gdy chcesz' : '');
+    view.redraw = () => { if (done) return; if (piano) range = keyRange(all); draw(); };
     view.leave = () => { clearTimeout(demo); if (demo) L.silence(); };
     view.act = {
       one: () => { stopDemo(); sound(steps[i], 1.6); },
@@ -402,7 +430,7 @@
         <div class="bigline"><output class="big" id="tnote">–</output><div><p class="say" id="tsay">Szarpnij strunę</p><p class="muted" id="tinfo"></p></div></div>
         <svg class="scale" viewBox="0 0 800 130" aria-hidden="true"><rect class="zone" x="365" y="8" width="70" height="74" rx="8"/>
           ${Array.from({ length: 21 }, (_, k) => `<path d="M${50 + k * 35} ${k % 5 ? 34 : 18}V72" class="${k % 5 ? '' : 'major'}"/>`).join('')}
-          <text x="50" y="112">za nisko</text><text x="400" y="112">w punkt</text><text x="750" y="112">za wysoko</text>
+          <text x="4" y="112" style="text-anchor:start">za nisko</text><text x="400" y="112">w punkt</text><text x="796" y="112" style="text-anchor:end">za wysoko</text>
           <g id="needle" class="idle"><path d="M0 4V84"/><circle cy="45" r="13"/></g></svg>
         <div class="pegs">${tuning.strings.map((m, k) => `<button type="button" data-act="lock" data-k="${k}"><b>${name(m)}</b><small>${S.midiToFreq(m, state.a4).toFixed(1)} Hz</small><i>${I.check}</i></button>`).join('')}</div>
         <div class="tools"><button type="button" class="btn ghost" data-act="auto" id="auto"></button>
@@ -519,4 +547,16 @@
   });
   applySet();
   route();
+
+  /* ---------- instalacja na telefonie ---------- */
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  const inst = $('#install'), installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (ios && !installed) { inst.hidden = false; inst.textContent = 'Żeby mieć ikonę jak w aplikacji, dotknij Udostępnij, a potem „Do ekranu początkowego”.'; }
+  addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    inst.hidden = false;
+    inst.innerHTML = '<button type="button" class="btn">Dodaj do ekranu głównego</button>';
+    $('button', inst).onclick = async () => { e.prompt(); await e.userChoice; inst.hidden = true; };
+  });
 })();
